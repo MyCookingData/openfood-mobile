@@ -37,6 +37,16 @@
 				<string>app-1-809394357365-ios-6c3ffc02c4dab6fe3f643c</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>openfood.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>openfood</string>
+			</array>
+		</dict>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

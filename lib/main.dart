@@ -8,10 +8,9 @@ import 'services/auth_service.dart';
 
 import 'firebase_options.dart';
 import 'package:provider/provider.dart';
-import 'package:flutter_stripe/flutter_stripe.dart';
-import 'package:flutter/foundation.dart';
 import 'providers/cart_provider.dart';
 import 'providers/location_provider.dart';
+import 'services/stripe_service.dart';
 
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -37,10 +36,12 @@ void main() async {
   }
 
   // Initialisation de Stripe (Uniquement sur appareils compatibles, évite le Crash Windows et Web)
-  if (!kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS)) {
-    Stripe.publishableKey = 'pk_live_51PWey5AQoI9u5VYq76MJL8yblUFDi4zRUEaBa33FyQB0yOKCxnEJmdQJSCft39OnogYrFmMYoBb4sQ7PCzR85YuU00G0Xf7zc1';
+  try {
+    await StripeService.configure(
+      publishableKey: 'pk_live_51PWey5AQoI9u5VYq76MJL8yblUFDi4zRUEaBa33FyQB0yOKCxnEJmdQJSCft39OnogYrFmMYoBb4sQ7PCzR85YuU00G0Xf7zc1',
+    );
+  } catch (e) {
+    debugPrint("Erreur d'initialisation Stripe : $e");
   }
 
   runApp(

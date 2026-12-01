@@ -3,9 +3,25 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
 
 class StripeService {
+  static const String applePayMerchantId = 'merchant.openfood.app';
+  static const String stripeUrlScheme = 'openfood';
+
   // Singleton
   static final StripeService instance = StripeService._internal();
   StripeService._internal();
+
+  /// Configure Stripe SDK globally for Apple Pay & 3D Secure return scheme.
+  static Future<void> configure({required String publishableKey}) async {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return;
+    }
+    Stripe.publishableKey = publishableKey;
+    Stripe.merchantIdentifier = applePayMerchantId;
+    Stripe.urlScheme = stripeUrlScheme;
+    await Stripe.instance.applySettings();
+  }
 
   /// Initialisation et configuration du PaymentSheet (One-Time ou One-Click)
   Future<void> initPaymentSheet({
@@ -17,8 +33,8 @@ class StripeService {
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.linux) return;
     try {
       // Configuration vitale pour Apple Pay afin d'éviter l'Assertion Error
-      Stripe.merchantIdentifier = 'merchant.com.openfood';
-      Stripe.urlScheme = 'openfood'; // Optionnel pour le fallback 3D Secure iOS
+      Stripe.merchantIdentifier = applePayMerchantId;
+      Stripe.urlScheme = stripeUrlScheme;
       
       await Stripe.instance.initPaymentSheet(
         paymentSheetParameters: SetupPaymentSheetParameters(
@@ -35,14 +51,14 @@ class StripeService {
           
           // Activation Apple Pay
           applePay: const PaymentSheetApplePay(
-            merchantCountryCode: 'FR', 
-            // le paramètre applePayMerchantIdentifier est généralement défini dans Stripe.publishableKey à l'initialisation globale
+            merchantCountryCode: 'FR',
           ),
           
           // Activation Google Pay
           googlePay: const PaymentSheetGooglePay(
             merchantCountryCode: 'FR',
-            testEnv: true, // Passer à false en prod
+            currencyCode: 'EUR',
+            testEnv: kDebugMode,
           ),
         ),
       );
