@@ -463,7 +463,8 @@ class AuthService {
   // Envoi d'un email de réinitialisation de mot de passe
   Future<void> sendPasswordResetEmail(String email) async {
     try {
-      await _firebaseAuth.sendPasswordResetEmail(email: email);
+      await _firebaseAuth.setLanguageCode('fr');
+      await _firebaseAuth.sendPasswordResetEmail(email: email.trim());
     } on auth.FirebaseAuthException catch (e) {
       throw _handleAuthException(e);
     } catch (e) {

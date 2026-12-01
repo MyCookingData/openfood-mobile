@@ -2,10 +2,66 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/theme.dart';
+import '../../../services/auth_service.dart';
+import '../../../utils/ui_feedback.dart';
 import '../../auth/login_screen.dart';
 
 class LivreurProfileView extends StatelessWidget {
   const LivreurProfileView({super.key});
+
+  void _confirmResetPassword(BuildContext context, String email) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surface,
+        title: const Row(
+          children: [
+            Icon(Icons.lock_reset, color: AppTheme.greenXl),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "Réinitialiser le mot de passe",
+                style: TextStyle(color: AppTheme.cream, fontSize: 18),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          "Envoyer un e-mail de réinitialisation de mot de passe à :\n$email ?",
+          style: const TextStyle(color: AppTheme.muted2, fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Annuler", style: TextStyle(color: AppTheme.muted)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.green),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              try {
+                await AuthService().sendPasswordResetEmail(email);
+                if (context.mounted) {
+                  UiFeedback.showSuccess(
+                    context,
+                    "E-mail de réinitialisation envoyé à $email ! Vérifiez vos spams.",
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  UiFeedback.showError(
+                    context,
+                    e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              }
+            },
+            child: const Text("Envoyer le lien", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
 
   void _editVehicle(BuildContext context, String currentVehicle) {
     showModalBottomSheet(
@@ -228,6 +284,20 @@ class LivreurProfileView extends StatelessWidget {
                         trailing: const Icon(Icons.chevron_right, color: AppTheme.muted),
                         onTap: () {},
                       ),
+                      if (user.email != null && user.email!.isNotEmpty) ...[
+                        Divider(color: AppTheme.border2, height: 1),
+                        ListTile(
+                          leading: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(color: AppTheme.surface3, borderRadius: BorderRadius.circular(8)),
+                            child: const Icon(Icons.lock_reset, color: AppTheme.cream),
+                          ),
+                          title: const Text("Réinitialiser mon mot de passe", style: TextStyle(color: AppTheme.cream)),
+                          subtitle: const Text("Recevoir un lien par e-mail", style: TextStyle(color: AppTheme.muted, fontSize: 12)),
+                          trailing: const Icon(Icons.chevron_right, color: AppTheme.muted),
+                          onTap: () => _confirmResetPassword(context, user.email!),
+                        ),
+                      ],
                     ],
                   ),
                 ),

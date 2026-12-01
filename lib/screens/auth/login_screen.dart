@@ -75,40 +75,122 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _forgotPassword() async {
-    final email = _emailCtrl.text.trim();
-    if (email.isEmpty) {
-      UiFeedback.showError(
-        context,
-        "Veuillez saisir votre adresse e-mail dans le champ ci-dessus pour réinitialiser votre mot de passe.",
-      );
-      return;
-    }
+    final resetEmailCtrl = TextEditingController(text: _emailCtrl.text.trim());
+    String? dialogError;
+    bool isSending = false;
 
-    final regex = RegExp(
-        r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9-]+\.[a-zA-Z]+");
-    if (!regex.hasMatch(email)) {
-      UiFeedback.showError(
-        context,
-        "Veuillez saisir une adresse e-mail valide.",
-      );
-      return;
-    }
+    final sentEmail = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> submit() async {
+            final email = resetEmailCtrl.text.trim();
+            final regex = RegExp(
+              r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9-]+\.[a-zA-Z]+",
+            );
+            if (email.isEmpty || !regex.hasMatch(email)) {
+              setDialogState(() {
+                dialogError = "Veuillez saisir une adresse e-mail valide.";
+              });
+              return;
+            }
 
-    setState(() => _isLoading = true);
-    try {
-      await _authService.sendPasswordResetEmail(email);
-      if (mounted) {
-        UiFeedback.showSuccess(
-          context,
-          "E-mail de réinitialisation envoyé ! Vérifiez votre boîte de réception.",
-        );
+            setDialogState(() {
+              isSending = true;
+              dialogError = null;
+            });
+
+            try {
+              await _authService.sendPasswordResetEmail(email);
+              if (ctx.mounted) {
+                Navigator.of(ctx).pop(email);
+              }
+            } catch (e) {
+              if (ctx.mounted) {
+                setDialogState(() {
+                  isSending = false;
+                  dialogError = e.toString().replaceFirst('Exception: ', '');
+                });
+              }
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: AppTheme.surface,
+            title: const Row(
+              children: [
+                Icon(Icons.lock_reset, color: AppTheme.greenXl),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    "Mot de passe oublié",
+                    style: TextStyle(color: AppTheme.cream, fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "Saisissez votre adresse e-mail pour recevoir un lien de réinitialisation de mot de passe.",
+                  style: TextStyle(color: AppTheme.muted2, fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: resetEmailCtrl,
+                  enabled: !isSending,
+                  keyboardType: TextInputType.emailAddress,
+                  autofocus: resetEmailCtrl.text.trim().isEmpty,
+                  onSubmitted: (_) => isSending ? null : submit(),
+                  style: const TextStyle(color: AppTheme.cream),
+                  decoration: _buildInputDecoration(
+                    hint: "exemple@gmail.com",
+                    icon: Icons.email_outlined,
+                  ),
+                ),
+                if (dialogError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    dialogError!,
+                    style: const TextStyle(color: AppTheme.redL, fontSize: 12.5),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSending ? null : () => Navigator.of(ctx).pop(),
+                child: const Text("Annuler", style: TextStyle(color: AppTheme.muted)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.green),
+                onPressed: isSending ? null : submit,
+                child: isSending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Text("Envoyer le lien", style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    resetEmailCtrl.dispose();
+
+    if (sentEmail != null && sentEmail.isNotEmpty && mounted) {
+      if (_emailCtrl.text.trim().isEmpty) {
+        _emailCtrl.text = sentEmail;
       }
-    } catch (e) {
-      if (mounted) {
-        UiFeedback.showError(context, e.toString());
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      UiFeedback.showSuccess(
+        context,
+        "E-mail de réinitialisation envoyé ! Vérifiez votre boîte de réception et vos spams.",
+      );
     }
   }
 
