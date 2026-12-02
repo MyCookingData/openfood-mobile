@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:openfood_models/openfood_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/cart_provider.dart';
+import 'order_email_service.dart';
 import 'stripe_backend_service.dart';
 import '../utils/restaurant_helper.dart';
 
@@ -11,7 +13,7 @@ class OrderService {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   /// Crée un document Order validé depuis le contenu du panier
-  static Future<void> createOrder(
+  static Future<String?> createOrder(
     CartProvider cart, {
     String? customerPhone,
     String? deliveryAddress,
@@ -26,7 +28,7 @@ class OrderService {
     String? feeShareMode,
   }) async {
     try {
-      if (cart.items.isEmpty) return;
+      if (cart.items.isEmpty) return null;
 
       // Extract details
       final firstItem = cart.items.values.first;
@@ -44,6 +46,10 @@ class OrderService {
 
       final userDoc = await _firestore.collection('users').doc(user.uid).get();
       final customerName = userDoc.exists ? userDoc.data()!['name'] as String? : user.displayName;
+      final String? docEmail = userDoc.exists ? userDoc.data()!['email']?.toString().trim() : null;
+      final String? resolvedCustomerEmail = (user.email != null && user.email!.trim().isNotEmpty)
+          ? user.email!.trim()
+          : (docEmail != null && docEmail.isNotEmpty ? docEmail : null);
       final double effectiveDiscount = discountAmount ?? cart.calculateDiscount();
       final double effectiveDeliveryFee = cart.deliveryFee > 0 ? cart.deliveryFee : 0.0;
       final double foodAfterDiscount = double.parse((cart.subtotalAmount - effectiveDiscount).toStringAsFixed(2))
@@ -77,6 +83,7 @@ class OrderService {
         }).toList(),
         customerPhone: customerPhone,
         customerName: customerName,
+        customerEmail: resolvedCustomerEmail,
         deliveryAddress: deliveryAddress,
         customerLat: customerLat,
         customerLng: customerLng,
@@ -94,6 +101,7 @@ class OrderService {
         feeShareMode: feeShareMode ?? FeeShareModes.commission,
       );
 
+      String? createdOrderId;
       await _firestore.runTransaction((transaction) async {
         if (promoCodeId != null) {
           final promoRef = _firestore.collection('promo_codes').doc(promoCodeId);
@@ -114,13 +122,16 @@ class OrderService {
         }
         
         final newOrderRef = _firestore.collection('orders').doc();
-        // Since id is empty, we must ensure it's generated, but our model has id, we can set it to newOrderRef.id or just use .add which auto-generates.
-        // Actually since we're using a transaction with .set(), we need to pass the generated id
+        createdOrderId = newOrderRef.id;
         final finalOrderData = orderData.toMap();
         transaction.set(newOrderRef, finalOrderData);
       });
 
       debugPrint("🛒 Commande enregistrée avec succès dans Firestore.");
+      if (createdOrderId != null) {
+        unawaited(OrderEmailService.notifyOrderCreated(createdOrderId!));
+      }
+      return createdOrderId;
     } catch (e) {
       debugPrint("❌ Erreur sauvegarde commande: $e");
       throw Exception("Impossible d'enregistrer la commande dans la base de données.");
@@ -198,6 +209,9 @@ class OrderService {
         data['prepTimeMinutes'] = prepTimeMinutes;
       }
       await _firestore.collection('orders').doc(orderId).update(data);
+      if (newStatus == 3) {
+        unawaited(OrderEmailService.notifyOrderDelivered(orderId));
+      }
       debugPrint("✅ Statut de la commande mis à jour : $newStatus");
     } catch (e) {
       debugPrint("❌ Erreur mise à jour de la commande: $e");
@@ -256,6 +270,7 @@ class OrderService {
         'deliveredAt': Timestamp.now(),
         'driverPayout': payout,
       });
+      unawaited(OrderEmailService.notifyOrderDelivered(order.id));
       debugPrint("✅ Livraison validée (status 3) pour commande ${order.id}");
     } catch (e) {
       debugPrint("❌ Erreur completeDelivery: $e");

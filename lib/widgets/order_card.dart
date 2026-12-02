@@ -12,6 +12,7 @@ class OrderCard extends StatelessWidget {
   final OrderStatus status;
   final List<String> itemsSummary;
   final VoidCallback? onTap;
+  final VoidCallback? onReorder;
 
   const OrderCard({
     super.key,
@@ -22,6 +23,7 @@ class OrderCard extends StatelessWidget {
     required this.status,
     required this.itemsSummary,
     this.onTap,
+    this.onReorder,
   });
 
   String _getStatusText() {
@@ -201,9 +203,7 @@ class OrderCard extends StatelessWidget {
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  onPressed: () {
-                    // TODO: Ré-ajouter au panier
-                  },
+                  onPressed: onReorder ?? onTap,
                   child: const Text("Recommander", style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),

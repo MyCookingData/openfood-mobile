@@ -962,4 +962,49 @@ void main() {
       expect(platformCsv, contains('TOTAL CA OPENFOOD À DÉCLARER (CA3);8,5 %;6,22;0,53;6,75'));
     });
   });
+
+  group('OrderModel Email & Invoice Metadata Tests', () {
+    test('shortOrderNumber, displayInvoiceNumber and toMap preserve email/invoice metadata', () {
+      final created = DateTime.utc(2026, 12, 2, 10, 15);
+      final order = OrderModel(
+        id: 'ord9ab8765xyz',
+        userId: 'usr_1',
+        restaurantId: 'rst_1',
+        restaurantName: 'Le Grill Créole',
+        status: 3,
+        totalAmount: 24.50,
+        items: const [
+          {'name': 'Colombo', 'quantity': 2, 'price': 12.25}
+        ],
+        createdAt: created,
+        customerEmail: 'client@openfood.fr',
+        confirmationEmailSentAt: created,
+        invoiceEmailSentAt: created.add(const Duration(minutes: 35)),
+      );
+
+      expect(order.shortOrderNumber, 'ORD9AB87');
+      expect(order.displayInvoiceNumber, 'FAC-20261202-ORD9AB');
+
+      final map = order.toMap();
+      expect(map['customerEmail'], 'client@openfood.fr');
+      expect(map['confirmationEmailSentAt'], isNotNull);
+      expect(map['invoiceEmailSentAt'], isNotNull);
+      expect(map.containsKey('invoiceNumber'), isFalse);
+
+      final explicitInvoice = OrderModel(
+        id: 'ab12',
+        userId: 'usr_1',
+        restaurantId: 'rst_1',
+        restaurantName: 'Chez Paul',
+        status: 3,
+        totalAmount: 10.0,
+        items: const [],
+        createdAt: created,
+        invoiceNumber: 'FAC-CUSTOM-001',
+      );
+      expect(explicitInvoice.shortOrderNumber, 'AB12');
+      expect(explicitInvoice.displayInvoiceNumber, 'FAC-CUSTOM-001');
+      expect(explicitInvoice.toMap()['invoiceNumber'], 'FAC-CUSTOM-001');
+    });
+  });
 }

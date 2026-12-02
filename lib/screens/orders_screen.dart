@@ -4,6 +4,7 @@ import '../core/theme.dart';
 import '../widgets/order_card.dart';
 import 'package:openfood_models/openfood_models.dart';
 import '../services/order_service.dart';
+import 'order_detail_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class OrdersScreen extends StatelessWidget {
@@ -150,6 +151,15 @@ class _OrdersScreenStateMixin {
           totalAmount: order.totalAmount,
           status: _mapStatus(order.status),
           itemsSummary: summary,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => OrderDetailScreen(initialOrder: order)),
+            );
+          },
+          onReorder: order.status >= 3
+              ? () => reorderItemsFromOrder(context, order)
+              : null,
         ).animate().fade(duration: 400.ms, delay: (index * 50).ms).slideY(begin: 0.1, curve: Curves.easeOut);
       },
     );
