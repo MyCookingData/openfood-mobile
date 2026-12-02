@@ -1006,5 +1006,57 @@ void main() {
       expect(explicitInvoice.displayInvoiceNumber, 'FAC-CUSTOM-001');
       expect(explicitInvoice.toMap()['invoiceNumber'], 'FAC-CUSTOM-001');
     });
+
+    test('Separate Charges & Transfers: Capri-Sun split + J+5 restaurant transfer eligibility', () {
+      // Exact case: product 1.12 €, delivery 2.50 €, smallOrderFee 2.00 €, service 0.06 €, total 5.68 €
+      final breakdown = RestaurantFeeShareHelper.calculateBreakdown(
+        totalAmount: 5.68,
+        foodAmount: 1.12,
+        deliveryFee: 2.50,
+        rule: const RestaurantFeeShareRule(),
+      );
+      expect(breakdown.restaurantTransferAmount, 0.87);
+      expect(breakdown.driverDeliveryShare, 2.50);
+      expect(breakdown.openFoodNetShare, 2.31);
+      expect(breakdown.platformShareAmount, 4.81);
+      expect(DriverPayoutHelper.calculatePayout(2.50), 2.50);
+
+      final delivered6DaysAgo = DateTime.now().subtract(const Duration(days: 6));
+      final dueOrder = OrderModel(
+        id: 'caprisun_due_01',
+        userId: 'u1',
+        restaurantId: 'r1',
+        restaurantName: 'QG StreetFood',
+        status: 3,
+        totalAmount: 5.68,
+        items: const [{'name': 'Capri-Sun', 'quantity': 1, 'price': 1.12}],
+        createdAt: delivered6DaysAgo,
+        deliveredAt: delivered6DaysAgo,
+        deliveryFee: 2.50,
+        smallOrderFee: 2.00,
+        managementFee: 0.06,
+        stripeConnectMode: 'separate_charges_and_transfers',
+        restaurantTransferStatus: 'scheduled',
+      );
+      expect(dueOrder.isRestaurantTransferDue, isTrue);
+
+      final delivered2DaysAgo = DateTime.now().subtract(const Duration(days: 2));
+      final recentOrder = OrderModel(
+        id: 'caprisun_wait_02',
+        userId: 'u1',
+        restaurantId: 'r1',
+        restaurantName: 'QG StreetFood',
+        status: 3,
+        totalAmount: 5.68,
+        items: const [],
+        createdAt: delivered2DaysAgo,
+        deliveredAt: delivered2DaysAgo,
+      );
+      expect(recentOrder.isRestaurantTransferDue, isFalse);
+      expect(
+        recentOrder.restaurantTransferEligibleAt,
+        delivered2DaysAgo.add(const Duration(days: 5)),
+      );
+    });
   });
 }

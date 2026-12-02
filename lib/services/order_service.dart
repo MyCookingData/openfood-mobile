@@ -6,6 +6,7 @@ import 'package:openfood_models/openfood_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/cart_provider.dart';
 import 'order_email_service.dart';
+import 'order_transfer_service.dart';
 import 'stripe_backend_service.dart';
 import '../utils/restaurant_helper.dart';
 
@@ -99,6 +100,10 @@ class OrderService {
         restaurantStripeAccountId: restaurantStripeAccountId,
         platformShareAmount: resolvedPlatformShareAmount,
         feeShareMode: feeShareMode ?? FeeShareModes.commission,
+        stripeConnectMode: 'separate_charges_and_transfers',
+        restaurantTransferStatus: (restaurantStripeAccountId != null && restaurantStripeAccountId.isNotEmpty && resolvedRestaurantAmount > 0)
+            ? 'scheduled'
+            : null,
       );
 
       String? createdOrderId;
@@ -211,6 +216,7 @@ class OrderService {
       await _firestore.collection('orders').doc(orderId).update(data);
       if (newStatus == 3) {
         unawaited(OrderEmailService.notifyOrderDelivered(orderId));
+        unawaited(OrderTransferService.triggerDriverTransfer(orderId));
       }
       debugPrint("✅ Statut de la commande mis à jour : $newStatus");
     } catch (e) {
@@ -261,16 +267,17 @@ class OrderService {
     }
   }
 
-  /// Le livreur valide la livraison (`status = 3 = Livré`, horodatage et montant dû calculé)
+  /// Le livreur valide la livraison (`status = 3 = Livré`, horodatage, 100% frais livraison et transfert Stripe auto)
   static Future<void> completeDelivery(OrderModel order) async {
     try {
-      final double payout = DriverPayoutHelper.resolveOrderPayout(order);
+      final double payout = DriverPayoutHelper.calculatePayout(order.deliveryFee);
       await _firestore.collection('orders').doc(order.id).update({
         'status': 3,
         'deliveredAt': Timestamp.now(),
         'driverPayout': payout,
       });
       unawaited(OrderEmailService.notifyOrderDelivered(order.id));
+      unawaited(OrderTransferService.triggerDriverTransfer(order.id));
       debugPrint("✅ Livraison validée (status 3) pour commande ${order.id}");
     } catch (e) {
       debugPrint("❌ Erreur completeDelivery: $e");
