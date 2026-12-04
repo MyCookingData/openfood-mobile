@@ -145,9 +145,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       // Appel API Backend OpenFood Stripe (mode Empreinte + routage Stripe Connect restaurant)
       final restaurantIdRaw = cart.items.values.first.restaurantId;
       final user = AuthService().currentUser;
+      final promo = cart.activePromotion;
+      final bool isDeliveryPromo = promo?.discountTarget == PromoTarget.delivery_fee;
+      final String? promoFundedBy = promo?.effectiveFundedBy.name;
+      final String? promoTarget = promo?.discountTarget.name;
       final double discountAmount = cart.calculateDiscount();
-      final double rawRestaurantAmount = double.parse((cart.subtotalAmount - discountAmount).toStringAsFixed(2));
-      final double restaurantAmount = rawRestaurantAmount.clamp(0.0, cart.totalFinal).toDouble();
+      final double rawRestaurantAmount = isDeliveryPromo
+          ? cart.subtotalAmount
+          : double.parse((cart.subtotalAmount - discountAmount).toStringAsFixed(2));
+      final double restaurantAmount = rawRestaurantAmount.clamp(0.0, double.infinity).toDouble();
       final double effectiveDeliveryFee = cart.deliveryFee > 0 ? cart.deliveryFee : 0.0;
 
       String? clientSecret;
@@ -156,6 +162,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       double? serverRestaurantAmount;
       double? serverPlatformShareAmount;
       String? serverFeeShareMode;
+      String? serverPromoFundedBy = promoFundedBy;
+      String? serverPromoTarget = promoTarget;
 
       void captureServerSplit(Map<dynamic, dynamic> payload) {
         restaurantStripeAccountId = payload['restaurantStripeAccountId'] as String?;
@@ -168,6 +176,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           serverPlatformShareAmount = pCents / 100.0;
         }
         serverFeeShareMode = payload['feeShareMode']?.toString();
+        final funded = payload['promoFundedBy']?.toString();
+        if (funded != null && funded.isNotEmpty) {
+          serverPromoFundedBy = funded;
+        }
+        final target = payload['promoTarget']?.toString();
+        if (target != null && target.isNotEmpty) {
+          serverPromoTarget = target;
+        }
       }
 
       try {
@@ -177,10 +193,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           body: jsonEncode({
             'restaurantId': restaurantIdRaw,
             'amount': cart.totalFinal,
+            'subtotalAmount': cart.subtotalAmount,
             'restaurantAmount': restaurantAmount,
             'deliveryFee': effectiveDeliveryFee,
             'managementFee': cart.managementFee,
             'smallOrderFee': cart.smallOrderFee,
+            'discountAmount': discountAmount,
+            if (promo != null) 'promoCodeId': promo.id,
+            if (promoFundedBy != null) 'promoFundedBy': promoFundedBy,
+            if (promoTarget != null) 'promoTarget': promoTarget,
             'userId': user?.uid ?? 'anonymous',
           }),
         );
@@ -205,10 +226,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           final result = await callable.call({
             'restaurantId': restaurantIdRaw,
             'amount': cart.totalFinal,
+            'subtotalAmount': cart.subtotalAmount,
             'restaurantAmount': restaurantAmount,
             'deliveryFee': effectiveDeliveryFee,
             'managementFee': cart.managementFee,
             'smallOrderFee': cart.smallOrderFee,
+            'discountAmount': discountAmount,
+            if (promo != null) 'promoCodeId': promo.id,
+            if (promoFundedBy != null) 'promoFundedBy': promoFundedBy,
+            if (promoTarget != null) 'promoTarget': promoTarget,
           });
           final intentData = result.data;
           if (intentData != null && intentData['clientSecret'] != null) {
@@ -248,6 +274,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           restaurantAmount: serverRestaurantAmount,
           platformShareAmount: serverPlatformShareAmount,
           feeShareMode: serverFeeShareMode,
+          promoFundedBy: serverPromoFundedBy,
+          promoTarget: serverPromoTarget,
         );
       }
     } catch (e) {
@@ -268,6 +296,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     double? restaurantAmount,
     double? platformShareAmount,
     String? feeShareMode,
+    String? promoFundedBy,
+    String? promoTarget,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final loc = Provider.of<LocationProvider>(context, listen: false);
@@ -281,6 +311,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       stripePaymentIntentId: paymentIntentId,
       promoCodeId: cart.activePromotion?.id,
       discountAmount: cart.calculateDiscount(),
+      promoFundedBy: promoFundedBy ?? cart.activePromotion?.effectiveFundedBy.name,
+      promoTarget: promoTarget ?? cart.activePromotion?.discountTarget.name,
       restaurantStripeAccountId: restaurantStripeAccountId,
       restaurantAmount: restaurantAmount,
       platformShareAmount: platformShareAmount,

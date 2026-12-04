@@ -23,6 +23,8 @@ class OrderService {
     String? stripePaymentIntentId,
     String? promoCodeId,
     double? discountAmount,
+    String? promoFundedBy,
+    String? promoTarget,
     String? restaurantStripeAccountId,
     double? restaurantAmount,
     double? platformShareAmount,
@@ -53,13 +55,21 @@ class OrderService {
           : (docEmail != null && docEmail.isNotEmpty ? docEmail : null);
       final double effectiveDiscount = discountAmount ?? cart.calculateDiscount();
       final double effectiveDeliveryFee = cart.deliveryFee > 0 ? cart.deliveryFee : 0.0;
-      final double foodAfterDiscount = double.parse((cart.subtotalAmount - effectiveDiscount).toStringAsFixed(2))
-          .clamp(0.0, cart.totalFinal)
-          .toDouble();
+      final String? resolvedPromoTarget = promoTarget ?? cart.activePromotion?.discountTarget.name;
+      final String effectivePromoFundedBy = promoFundedBy ??
+          cart.activePromotion?.effectiveFundedBy.name ??
+          PromoFundedBy.shared.name;
+      final bool isDeliveryPromo = resolvedPromoTarget == PromoTarget.delivery_fee.name;
+      final double foodAfterDiscount = double.parse(
+        (cart.subtotalAmount - (isDeliveryPromo ? 0.0 : effectiveDiscount)).toStringAsFixed(2),
+      ).clamp(0.0, double.infinity).toDouble();
       final fallbackBreakdown = RestaurantFeeShareHelper.calculateBreakdown(
         totalAmount: cart.totalFinal,
         foodAmount: foodAfterDiscount,
         deliveryFee: effectiveDeliveryFee,
+        foodGrossAmount: cart.subtotalAmount,
+        discountAmount: effectiveDiscount,
+        promoFundedBy: effectivePromoFundedBy,
         rule: const RestaurantFeeShareRule(),
       );
       final double resolvedRestaurantAmount = restaurantAmount ?? fallbackBreakdown.restaurantTransferAmount;
@@ -91,6 +101,8 @@ class OrderService {
         stripePaymentIntentId: stripePaymentIntentId,
         promoCodeId: promoCodeId,
         discountAmount: discountAmount,
+        promoFundedBy: promoCodeId != null || promoFundedBy != null ? effectivePromoFundedBy : null,
+        promoTarget: resolvedPromoTarget,
         paymentStatus: stripePaymentIntentId != null ? 'pending' : null,
         subtotalAmount: cart.subtotalAmount,
         deliveryFee: effectiveDeliveryFee,

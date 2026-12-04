@@ -9,8 +9,12 @@ import '../services/analytics_service.dart';
 import '../utils/restaurant_helper.dart';
 
 class CartProvider with ChangeNotifier {
+  final bool Function()? _isUserAuthenticated;
   Map<String, CartItem> _items = {};
   PromoCodeModel? _activePromotion;
+
+  bool get _hasAuthenticatedUser =>
+      _isUserAuthenticated != null ? _isUserAuthenticated!() : FirebaseAuth.instance.currentUser != null;
 
   double _distanceKm = 4.5; // Simulate distance
   bool _isClickAndCollect = true; // Par défaut à emporter
@@ -39,7 +43,7 @@ class CartProvider with ChangeNotifier {
 
   bool get isClickAndCollect {
     // Si aucun utilisateur n'est connecté, SEULE l'option À emporter est active
-    if (FirebaseAuth.instance.currentUser == null) {
+    if (!_hasAuthenticatedUser) {
       return true;
     }
     return _isClickAndCollect;
@@ -54,7 +58,7 @@ class CartProvider with ChangeNotifier {
 
   void setClickAndCollect(bool val) {
     // Si l'utilisateur n'est pas connecté, forcer obligatoirement à true
-    if (FirebaseAuth.instance.currentUser == null) {
+    if (!_hasAuthenticatedUser) {
       _isClickAndCollect = true;
     } else {
       _isClickAndCollect = val;
@@ -151,12 +155,21 @@ class CartProvider with ChangeNotifier {
     return double.parse(fee.toStringAsFixed(2));
   }
 
-  /// Frais de gestion/service : 5% du total du panier (produits après remise + livraison + petite commande)
+  bool get isDeliveryDiscount => _activePromotion?.discountTarget == PromoTarget.delivery_fee;
+
+  /// Frais de livraison effectivement facturés au client (après éventuelle remise livraison)
+  double get effectiveDeliveryFee {
+    final double rawDelivery = deliveryFee > 0 ? deliveryFee : 0.0;
+    if (!isDeliveryDiscount) return rawDelivery;
+    return (rawDelivery - calculateDiscount()).clamp(0.0, rawDelivery).toDouble();
+  }
+
+  /// Frais de gestion/service : 5% du total du panier (produits après remise + livraison nette + petite commande)
   double get managementFee {
     if (_items.isEmpty) return 0.0;
-    final double discountedSubtotal = (subtotalAmount - calculateDiscount()).clamp(0.0, double.infinity);
-    final double effectiveDelivery = deliveryFee > 0 ? deliveryFee : 0.0;
-    final double base = discountedSubtotal + effectiveDelivery + smallOrderFee;
+    final double foodDiscount = isDeliveryDiscount ? 0.0 : calculateDiscount();
+    final double discountedSubtotal = (subtotalAmount - foodDiscount).clamp(0.0, double.infinity);
+    final double base = discountedSubtotal + effectiveDeliveryFee + smallOrderFee;
     return double.parse((base * 0.05).toStringAsFixed(2));
   }
 
@@ -186,7 +199,7 @@ class CartProvider with ChangeNotifier {
     return (subtotalAmount / smallOrderThreshold).clamp(0.0, 1.0);
   }
 
-  CartProvider() {
+  CartProvider({bool Function()? isUserAuthenticated}) : _isUserAuthenticated = isUserAuthenticated {
     _loadCartFromPrefs();
   }
 
@@ -233,10 +246,11 @@ class CartProvider with ChangeNotifier {
   double get totalFinal {
     if (_items.isEmpty) return 0.0;
     
-    double discountedSubtotal = subtotalAmount - calculateDiscount();
+    final double foodDiscount = isDeliveryDiscount ? 0.0 : calculateDiscount();
+    double discountedSubtotal = subtotalAmount - foodDiscount;
     if (discountedSubtotal < 0) discountedSubtotal = 0; // Sécurité
 
-    double finalAmt = discountedSubtotal + (deliveryFee > 0 ? deliveryFee : 0) + managementFee + smallOrderFee;
+    double finalAmt = discountedSubtotal + effectiveDeliveryFee + managementFee + smallOrderFee;
     return double.parse(finalAmt.toStringAsFixed(2));
   }
 
@@ -299,7 +313,7 @@ class CartProvider with ChangeNotifier {
         }
         break;
       case PromoTarget.delivery_fee:
-        discountBase = deliveryFee;
+        discountBase = deliveryFee > 0 ? deliveryFee : 0.0;
         break;
     }
 

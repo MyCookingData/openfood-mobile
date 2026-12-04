@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfood_models/openfood_models.dart';
+import 'package:openfood_mobile/providers/cart_provider.dart';
 import 'package:openfood_mobile/services/auth_service.dart';
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('OpeningHoursHelper Tests', () {
@@ -1152,6 +1154,178 @@ void main() {
         ),
         0.00,
       );
+    });
+
+    test('PromoCodeModel fundedBy serialization and delivery_fee override to openfood', () {
+      final sharedDefault = PromoCodeModel.fromJson({
+        'id': 'p1',
+        'code': 'WELCOME5',
+        'type': 'fixed',
+        'value': 5,
+      });
+      expect(sharedDefault.fundedBy, PromoFundedBy.shared);
+      expect(sharedDefault.effectiveFundedBy, PromoFundedBy.shared);
+
+      final openfoodPromo = PromoCodeModel(
+        id: 'p2',
+        code: 'OPEN5',
+        type: PromotionType.fixed,
+        value: 5,
+        fundedBy: PromoFundedBy.openfood,
+      );
+      expect(openfoodPromo.toJson()['fundedBy'], 'openfood');
+      expect(PromoCodeModel.fromJson(openfoodPromo.toJson()).fundedBy, PromoFundedBy.openfood);
+
+      final deliveryPromoForced = PromoCodeModel(
+        id: 'p3',
+        code: 'FREEDEL',
+        type: PromotionType.fixed,
+        value: 2.5,
+        discountTarget: PromoTarget.delivery_fee,
+        fundedBy: PromoFundedBy.restaurant,
+      );
+      expect(deliveryPromoForced.effectiveFundedBy, PromoFundedBy.openfood);
+      expect(deliveryPromoForced.toJson()['fundedBy'], 'openfood');
+    });
+
+    test('Promo funding split (shared, openfood, restaurant, delivery_fee) & tax reconciliation', () {
+      const rule = RestaurantFeeShareRule(
+        feeShareMode: FeeShareModes.commission,
+        platformCommissionPercent: 22.0,
+      );
+
+      // 20.00 EUR food - 5.00 EUR promo + 2.50 EUR delivery + 0.88 EUR service (5% of 17.50) = 18.38 EUR
+      final sharedSplit = RestaurantFeeShareHelper.calculateBreakdown(
+        totalAmount: 18.38,
+        foodAmount: 15.00,
+        deliveryFee: 2.50,
+        foodGrossAmount: 20.00,
+        discountAmount: 5.00,
+        promoFundedBy: 'shared',
+        rule: rule,
+      );
+      expect(sharedSplit.restaurantTransferAmount, 11.70);
+      expect(sharedSplit.commissionAmount, 3.30);
+      expect(sharedSplit.driverDeliveryShare, 2.50);
+      expect(sharedSplit.openFoodNetShare, 4.18);
+
+      final openfoodSplit = RestaurantFeeShareHelper.calculateBreakdown(
+        totalAmount: 18.38,
+        foodAmount: 15.00,
+        deliveryFee: 2.50,
+        foodGrossAmount: 20.00,
+        discountAmount: 5.00,
+        promoFundedBy: 'openfood',
+        rule: rule,
+      );
+      expect(openfoodSplit.restaurantTransferAmount, 15.60);
+      expect(openfoodSplit.commissionAmount, 4.40);
+      expect(openfoodSplit.driverDeliveryShare, 2.50);
+      expect(openfoodSplit.openFoodNetShare, 0.28);
+
+      final restoSplit = RestaurantFeeShareHelper.calculateBreakdown(
+        totalAmount: 18.38,
+        foodAmount: 15.00,
+        deliveryFee: 2.50,
+        foodGrossAmount: 20.00,
+        discountAmount: 5.00,
+        promoFundedBy: 'restaurant',
+        rule: rule,
+      );
+      expect(restoSplit.restaurantTransferAmount, 10.60);
+      expect(restoSplit.commissionAmount, 4.40);
+      expect(restoSplit.driverDeliveryShare, 2.50);
+      expect(restoSplit.openFoodNetShare, 5.28);
+
+      // Edge case: 100% food discount funded by OpenFood (10.00 food - 10.00 + 2.50 delivery + 0.13 = 2.63 paid)
+      final fullOpenFoodSub = RestaurantFeeShareHelper.calculateBreakdown(
+        totalAmount: 2.63,
+        foodAmount: 0.00,
+        deliveryFee: 2.50,
+        foodGrossAmount: 10.00,
+        discountAmount: 10.00,
+        promoFundedBy: 'openfood',
+        rule: rule,
+      );
+      expect(fullOpenFoodSub.restaurantTransferAmount, 7.80);
+      expect(fullOpenFoodSub.driverDeliveryShare, 2.50);
+      expect(fullOpenFoodSub.platformShareAmount, -5.17);
+      expect(fullOpenFoodSub.openFoodNetShare, -7.67);
+
+      // Delivery fee promo (20.00 food + 2.50 delivery - 2.50 delivery promo + 1.00 service = 21.00 paid)
+      final deliveryOrder = OrderModel(
+        id: 'promo_delivery',
+        userId: 'u1',
+        restaurantId: 'r1',
+        restaurantName: 'QG StreetFood',
+        status: 3,
+        totalAmount: 21.00,
+        subtotalAmount: 20.00,
+        deliveryFee: 2.50,
+        managementFee: 1.00,
+        discountAmount: 2.50,
+        promoCodeId: 'FREEDEL',
+        promoFundedBy: 'openfood',
+        promoTarget: 'delivery_fee',
+        driverId: 'drv_1',
+        createdAt: DateTime(2026, 12, 4, 14, 0),
+        deliveredAt: DateTime(2026, 12, 4, 14, 25),
+        items: const [
+          {'name': 'Menu', 'quantity': 1, 'price': 20.00, 'vatRate': 2.1},
+        ],
+      );
+      expect(deliveryOrder.toMap()['promoFundedBy'], 'openfood');
+      expect(deliveryOrder.toMap()['promoTarget'], 'delivery_fee');
+      final delSummary = TaxDeclarationHelper.buildPlatformTaxSummary(orders: [deliveryOrder]);
+      expect(delSummary.totalGmvTtc, 21.00);
+      expect(delSummary.totalFoodSalesTtc, 20.00);
+      expect(delSummary.totalRestaurantTransfers, 15.60);
+      expect(delSummary.totalDriverPayouts, 2.50);
+      expect(delSummary.openFoodRevenueTtc, 2.90);
+      expect(
+        TaxDeclarationHelper.roundCurrency(
+          delSummary.totalGmvTtc -
+              delSummary.totalRestaurantTransfers -
+              delSummary.totalDriverPayouts -
+              delSummary.openFoodRevenueTtc,
+        ),
+        0.00,
+      );
+    });
+
+    test('CartProvider applies delivery_fee promo against delivery fee rather than food subtotal', () async {
+      SharedPreferences.setMockInitialValues({});
+      final cart = CartProvider(isUserAuthenticated: () => true);
+      await Future.delayed(Duration.zero);
+      cart.setClickAndCollect(false);
+
+      cart.addItem(CartItem(
+        id: 'c1',
+        name: 'Capri-Sun',
+        priceHT: 1.10,
+        vatRate: 2.1,
+        quantity: 1,
+        category: 'Boissons',
+        restaurantId: 'r1',
+        restaurantName: 'QG StreetFood',
+      ));
+      cart.setDistanceKm(1.0);
+      cart.applyPromotion(PromoCodeModel(
+        id: 'freedel',
+        code: 'LIVFREE',
+        type: PromotionType.fixed,
+        value: 2.50,
+        discountTarget: PromoTarget.delivery_fee,
+        fundedBy: PromoFundedBy.restaurant,
+      ));
+
+      expect(cart.subtotalAmount, 1.12);
+      expect(cart.calculateDiscount(), 2.50);
+      expect(cart.isDeliveryDiscount, isTrue);
+      expect(cart.effectiveDeliveryFee, 0.00);
+      expect(cart.smallOrderFee, 2.00);
+      expect(cart.managementFee, 0.16);
+      expect(cart.totalFinal, 3.28);
     });
   });
 }
