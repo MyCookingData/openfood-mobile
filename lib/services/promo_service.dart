@@ -82,6 +82,22 @@ class PromoService {
       }
 
       final user = FirebaseAuth.instance.currentUser;
+      if (PromoCodeModel.normalizeEmail(promo.restrictedEmail) != null) {
+        if (user == null) {
+          throw Exception("Connectez-vous avec l'adresse e-mail autorisée pour utiliser ce code promo.");
+        }
+        String? resolvedEmail = PromoCodeModel.normalizeEmail(user.email);
+        if (resolvedEmail == null) {
+          final userDoc = await _firestore.collection('users').doc(user.uid).get();
+          if (userDoc.exists) {
+            resolvedEmail = PromoCodeModel.normalizeEmail(userDoc.data()?['email']?.toString());
+          }
+        }
+        if (!promo.matchesEmail(resolvedEmail)) {
+          throw Exception("Ce code promo est réservé à une autre adresse e-mail.");
+        }
+      }
+
       if (user != null) {
         // 2. First Order Validation
         if (promo.firstOrderOnly) {

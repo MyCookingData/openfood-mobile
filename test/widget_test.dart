@@ -1530,5 +1530,32 @@ void main() {
       expect(cart.managementFee, 1.55);
       expect(cart.totalFinal, 17.05);
     });
+
+    test('PromoCodeModel restrictedEmail normalization, round-trip & matchesEmail validation', () {
+      final unrestricted = PromoCodeModel.fromJson({
+        'id': 'p_open',
+        'code': 'ALL10',
+        'type': 'percentage',
+        'value': 10,
+      });
+      expect(unrestricted.restrictedEmail, isNull);
+      expect(unrestricted.matchesEmail(null), isTrue);
+      expect(unrestricted.matchesEmail('someone@example.com'), isTrue);
+
+      final restricted = PromoCodeModel(
+        id: 'p_vip',
+        code: 'VIPCLIENT',
+        type: PromotionType.fixed,
+        value: 5.0,
+        restrictedEmail: '  Client.VIP@OpenFood.fr ',
+      );
+      final roundTrip = PromoCodeModel.fromJson(restricted.toJson());
+      expect(roundTrip.restrictedEmail, 'client.vip@openfood.fr');
+      expect(roundTrip.matchesEmail('client.vip@openfood.fr'), isTrue);
+      expect(roundTrip.matchesEmail('  CLIENT.VIP@OPENFOOD.FR '), isTrue);
+      expect(roundTrip.matchesEmail('autre@openfood.fr'), isFalse);
+      expect(roundTrip.matchesEmail(null), isFalse);
+      expect(roundTrip.matchesEmail('   '), isFalse);
+    });
   });
 }

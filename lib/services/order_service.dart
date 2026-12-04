@@ -131,6 +131,9 @@ class OrderService {
             if (!promo.isValid()) {
               throw Exception("Ce code promo n'est plus valide ou a atteint sa limite d'utilisation.");
             }
+            if (!promo.matchesEmail(resolvedCustomerEmail)) {
+              throw Exception("Ce code promo est réservé à une autre adresse e-mail.");
+            }
             
             transaction.update(promoRef, {
               'currentUses': FieldValue.increment(1),
