@@ -6,7 +6,7 @@ import '../core/theme.dart';
 
 class AppVersionService {
   static const String currentVersion = "1.0.3";
-  static const int currentBuildNumber = 23;
+  static const int currentBuildNumber = 29;
 
   /// Vérifie si une mise à jour obligatoire est requise et affiche le dialogue bloquant si nécessaire
   static Future<void> checkVersion(BuildContext context) async {
