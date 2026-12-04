@@ -1057,6 +1057,28 @@ void main() {
         recentOrder.restaurantTransferEligibleAt,
         delivered2DaysAgo.add(const Duration(days: 5)),
       );
+
+      final heldOrder = OrderModel(
+        id: 'caprisun_hold_03',
+        userId: 'u1',
+        restaurantId: 'r1',
+        restaurantName: 'QG StreetFood',
+        status: 3,
+        totalAmount: 5.68,
+        items: const [],
+        createdAt: delivered6DaysAgo,
+        deliveredAt: delivered6DaysAgo,
+        payoutHold: true,
+        payoutHoldReason: 'Plat manquant',
+        refundedAmount: 2.00,
+        stripeRefundId: 're_test_1',
+      );
+      expect(heldOrder.isRestaurantTransferDue, isFalse);
+      final heldMap = heldOrder.toMap();
+      expect(heldMap['payoutHold'], isTrue);
+      expect(heldMap['payoutHoldReason'], 'Plat manquant');
+      expect(heldMap['refundedAmount'], 2.00);
+      expect(heldMap['stripeRefundId'], 're_test_1');
     });
   });
 }
