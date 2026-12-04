@@ -1080,5 +1080,78 @@ void main() {
       expect(heldMap['refundedAmount'], 2.00);
       expect(heldMap['stripeRefundId'], 're_test_1');
     });
+
+    test('Capri-Sun 5.90 EUR split (5% on full base 5.62) and legacy 5.68 EUR (3.07 inflated payout) reconciliation', () {
+      // 1. New 5.90 EUR Capri-Sun order (1.12 food + 2.50 delivery + 2.00 smallOrder + 0.28 service 5% of 5.62)
+      final newOrder = OrderModel(
+        id: 'caprisun_590',
+        userId: 'u1',
+        restaurantId: 'r1',
+        restaurantName: 'QG StreetFood',
+        status: 3,
+        totalAmount: 5.90,
+        subtotalAmount: 1.12,
+        deliveryFee: 2.50,
+        smallOrderFee: 2.00,
+        managementFee: 0.28,
+        driverId: 'drv_1',
+        createdAt: DateTime(2026, 12, 4, 12, 0),
+        deliveredAt: DateTime(2026, 12, 4, 12, 20),
+        items: const [
+          {'name': 'Capri-Sun', 'quantity': 1, 'price': 1.12, 'vatRate': 2.1},
+        ],
+      );
+      final newPlatform = TaxDeclarationHelper.buildPlatformTaxSummary(orders: [newOrder]);
+      expect(newPlatform.totalGmvTtc, 5.90);
+      expect(newPlatform.totalRestaurantTransfers, 0.87);
+      expect(newPlatform.totalDriverPayouts, 2.50);
+      expect(newPlatform.totalCommissionTtc, 0.25);
+      expect(newPlatform.totalServiceFeesTtc, 2.28);
+      expect(newPlatform.openFoodRevenueTtc, 2.53);
+      expect(
+        TaxDeclarationHelper.roundCurrency(
+          newPlatform.totalGmvTtc -
+              newPlatform.totalRestaurantTransfers -
+              newPlatform.totalDriverPayouts -
+              newPlatform.openFoodRevenueTtc,
+        ),
+        0.00,
+      );
+
+      // 2. Legacy Dec 1 5.68 EUR order missing deliveryFee/smallOrderFee/managementFee and with unpaid 3.07 driverPayout
+      final legacyOrder = OrderModel(
+        id: 'caprisun_legacy_568',
+        userId: 'u1',
+        restaurantId: 'r1',
+        restaurantName: 'QG StreetFood',
+        status: 3,
+        totalAmount: 5.68,
+        driverId: 'drv_1',
+        driverPayout: 3.07,
+        driverPaid: false,
+        deliveryAddress: 'Fort-de-France',
+        createdAt: DateTime(2026, 12, 1, 1, 36),
+        deliveredAt: DateTime(2026, 12, 1, 2, 0),
+        items: const [
+          {'name': 'Capri-Sun', 'quantity': 1, 'price': 1.12, 'vatRate': 2.1},
+        ],
+      );
+      expect(DriverPayoutHelper.resolveOrderPayout(legacyOrder), 2.50);
+      final legacyPlatform = TaxDeclarationHelper.buildPlatformTaxSummary(orders: [legacyOrder]);
+      expect(legacyPlatform.totalGmvTtc, 5.68);
+      expect(legacyPlatform.totalRestaurantTransfers, 0.87);
+      expect(legacyPlatform.totalDriverPayouts, 2.50);
+      expect(legacyPlatform.totalServiceFeesTtc, 2.06);
+      expect(legacyPlatform.openFoodRevenueTtc, 2.31);
+      expect(
+        TaxDeclarationHelper.roundCurrency(
+          legacyPlatform.totalGmvTtc -
+              legacyPlatform.totalRestaurantTransfers -
+              legacyPlatform.totalDriverPayouts -
+              legacyPlatform.openFoodRevenueTtc,
+        ),
+        0.00,
+      );
+    });
   });
 }

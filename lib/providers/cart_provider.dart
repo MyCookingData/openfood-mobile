@@ -151,9 +151,13 @@ class CartProvider with ChangeNotifier {
     return double.parse(fee.toStringAsFixed(2));
   }
 
-  /// Frais de gestion/service : 5% du sous-total
+  /// Frais de gestion/service : 5% du total du panier (produits après remise + livraison + petite commande)
   double get managementFee {
-    return double.parse((subtotalAmount * 0.05).toStringAsFixed(2));
+    if (_items.isEmpty) return 0.0;
+    final double discountedSubtotal = (subtotalAmount - calculateDiscount()).clamp(0.0, double.infinity);
+    final double effectiveDelivery = deliveryFee > 0 ? deliveryFee : 0.0;
+    final double base = discountedSubtotal + effectiveDelivery + smallOrderFee;
+    return double.parse((base * 0.05).toStringAsFixed(2));
   }
 
   /// Seuil de commande minimum en livraison pour exemption des frais de petite commande
