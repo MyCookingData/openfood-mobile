@@ -10,6 +10,7 @@ import 'firebase_options.dart';
 import 'package:provider/provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/location_provider.dart';
+import 'services/delivery_pricing_service.dart';
 import 'services/stripe_service.dart';
 
 import 'package:intl/date_symbol_data_local.dart';
@@ -48,9 +49,12 @@ void main() async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => LocationProvider()),
-        ChangeNotifierProxyProvider<LocationProvider, CartProvider>(
+        ChangeNotifierProvider(create: (_) => DeliveryPricingService()),
+        ChangeNotifierProxyProvider2<LocationProvider, DeliveryPricingService, CartProvider>(
           create: (_) => CartProvider(),
-          update: (_, loc, cart) => cart!..updateLocation(loc.selectedAddress),
+          update: (_, loc, pricing, cart) => cart!
+            ..updateLocation(loc.selectedAddress)
+            ..updateDeliveryPricing(pricing.current),
         ),
       ],
       child: const MyApp(),

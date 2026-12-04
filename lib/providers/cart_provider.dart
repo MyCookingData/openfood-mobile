@@ -20,6 +20,17 @@ class CartProvider with ChangeNotifier {
   bool _isClickAndCollect = true; // Par défaut à emporter
   double? _freeDeliveryThreshold;
   String? _restaurantName;
+  DeliveryPricingModel _pricing = DeliveryPricingModel.defaultConfig;
+
+  DeliveryPricingModel get pricing => _pricing;
+
+  void updateDeliveryPricing(DeliveryPricingModel nextPricing) {
+    if (json.encode(_pricing.toJson()) == json.encode(nextPricing.toJson())) {
+      return;
+    }
+    _pricing = nextPricing;
+    notifyListeners();
+  }
   
   double get distanceKm => _distanceKm;
 
@@ -124,35 +135,12 @@ class CartProvider with ChangeNotifier {
   }
 
   double get deliveryFee {
-    if (isClickAndCollect) return 0.0;
-    if (_freeDeliveryThreshold != null && subtotalAmount >= _freeDeliveryThreshold!) return 0.0;
-    if (_distanceKm > 14.0) return -1.0; // Indique UI error
-    
-    if (_distanceKm <= 2.0) return 2.50;
-    
-    double fee = 2.50;
-    double remaining = _distanceKm - 2.0;
-
-    // 2km à 5km (+0.80€/km)
-    if (remaining > 0) {
-      double tier = remaining > 3.0 ? 3.0 : remaining;
-      fee += tier * 0.80;
-      remaining -= tier;
-    }
-
-    // 5km à 10km (+0.70€/km)
-    if (remaining > 0) {
-      double tier = remaining > 5.0 ? 5.0 : remaining;
-      fee += tier * 0.70;
-      remaining -= tier;
-    }
-
-    // 10km à 14km (+0.60€/km)
-    if (remaining > 0) {
-      fee += remaining * 0.60;
-    }
-
-    return double.parse(fee.toStringAsFixed(2));
+    return _pricing.calculateDeliveryFee(
+      _distanceKm,
+      isClickAndCollect: isClickAndCollect,
+      subtotalAmount: subtotalAmount,
+      restaurantFreeDeliveryThreshold: _freeDeliveryThreshold,
+    );
   }
 
   bool get isDeliveryDiscount => _activePromotion?.discountTarget == PromoTarget.delivery_fee;
@@ -164,26 +152,38 @@ class CartProvider with ChangeNotifier {
     return (rawDelivery - calculateDiscount()).clamp(0.0, rawDelivery).toDouble();
   }
 
-  /// Frais de gestion/service : 5% du total du panier (produits après remise + livraison nette + petite commande)
+  /// Frais de gestion/service : % configuré du total du panier (produits après remise + livraison nette + petite commande)
   double get managementFee {
     if (_items.isEmpty) return 0.0;
     final double foodDiscount = isDeliveryDiscount ? 0.0 : calculateDiscount();
     final double discountedSubtotal = (subtotalAmount - foodDiscount).clamp(0.0, double.infinity);
     final double base = discountedSubtotal + effectiveDeliveryFee + smallOrderFee;
-    return double.parse((base * 0.05).toStringAsFixed(2));
+    return _pricing.calculateServiceFee(base);
   }
 
-  /// Seuil de commande minimum en livraison pour exemption des frais de petite commande
-  static const double smallOrderThreshold = 15.0;
+  double get smallOrderThreshold => _pricing.smallOrderThreshold;
 
-  /// Montant de la taxe / supplément "Petite commande"
-  static const double smallOrderFeeAmount = 2.0;
+  double get smallOrderFeeAmount => _pricing.smallOrderFeeAmount;
 
-  /// Indique si la commande est soumise aux frais de petite commande (< 15€ et uniquement en livraison)
-  bool get isSmallOrder => !isClickAndCollect && _items.isNotEmpty && subtotalAmount < smallOrderThreshold;
+  double get maxDeliveryDistanceKm => _pricing.maxDeliveryDistanceKm;
 
-  /// Montant effectif des frais de petite commande (2.00 € si sous-total < 15 € en livraison, 0 € sinon)
-  double get smallOrderFee => isSmallOrder ? smallOrderFeeAmount : 0.0;
+  double get serviceFeePercent => _pricing.serviceFeePercent;
+
+  /// Indique si la commande est soumise aux frais de petite commande (en livraison, sous le seuil)
+  bool get isSmallOrder =>
+      _pricing.calculateSmallOrderFee(
+        subtotalAmount: subtotalAmount,
+        isClickAndCollect: isClickAndCollect,
+        hasItems: _items.isNotEmpty,
+      ) >
+      0;
+
+  /// Montant effectif des frais de petite commande
+  double get smallOrderFee => _pricing.calculateSmallOrderFee(
+        subtotalAmount: subtotalAmount,
+        isClickAndCollect: isClickAndCollect,
+        hasItems: _items.isNotEmpty,
+      );
 
   /// Montant restant à ajouter au panier pour annuler les frais petite commande (Reverse promo)
   double get remainingForFreeSmallOrder {
@@ -194,7 +194,7 @@ class CartProvider with ChangeNotifier {
 
   /// Progression vers l'exemption des frais petite commande (0.0 -> 1.0)
   double get smallOrderProgress {
-    if (_items.isEmpty) return 0.0;
+    if (_items.isEmpty || smallOrderThreshold <= 0) return 0.0;
     if (subtotalAmount >= smallOrderThreshold) return 1.0;
     return (subtotalAmount / smallOrderThreshold).clamp(0.0, 1.0);
   }

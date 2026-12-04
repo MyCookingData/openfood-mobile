@@ -1424,5 +1424,111 @@ void main() {
       final emptyFallback = CarouselActionHandler.parseGradientColors(const []);
       expect(emptyFallback, const [Color(0xFF061209), Color(0xFF1B6035)]);
     });
+
+    test('DeliveryPricingModel defaults match legacy grid & serialize cleanly', () {
+      const config = DeliveryPricingModel.defaultConfig;
+      expect(config.calculateDeliveryFee(0.0), 2.50);
+      expect(config.calculateDeliveryFee(2.0), 2.50);
+      expect(config.calculateDeliveryFee(4.5), 4.50);
+      expect(config.calculateDeliveryFee(7.0), 6.30);
+      expect(config.calculateDeliveryFee(12.0), 9.60);
+      expect(config.calculateDeliveryFee(14.1), -1.0);
+      expect(config.calculateDeliveryFee(4.5, isClickAndCollect: true), 0.0);
+
+      expect(
+        config.calculateSmallOrderFee(
+          subtotalAmount: 10.0,
+          isClickAndCollect: false,
+          hasItems: true,
+        ),
+        2.00,
+      );
+      expect(
+        config.calculateSmallOrderFee(
+          subtotalAmount: 15.0,
+          isClickAndCollect: false,
+          hasItems: true,
+        ),
+        0.00,
+      );
+      expect(config.calculateServiceFee(5.62), 0.28);
+
+      final custom = DeliveryPricingModel(
+        baseFee: 3.00,
+        baseDistanceKm: 1.5,
+        tiers: const [
+          DeliveryDistanceTier(upToKm: 6.0, pricePerKm: 1.00),
+        ],
+        maxDeliveryDistanceKm: 10.0,
+        maxDeliveryFee: 8.50,
+        globalFreeDeliveryThreshold: 40.0,
+        smallOrderFeeEnabled: true,
+        smallOrderThreshold: 20.0,
+        smallOrderFeeAmount: 2.50,
+        serviceFeePercent: 6.0,
+        surgeEnabled: true,
+        surgeMultiplier: 1.2,
+        surgeFixedAmount: 1.0,
+        surgeLabel: 'Pluie',
+      );
+      final roundTrip = DeliveryPricingModel.fromJson(custom.toJson());
+      expect(roundTrip.baseFee, 3.00);
+      expect(roundTrip.tiers.length, 1);
+      expect(roundTrip.maxDeliveryFee, 8.50);
+      expect(roundTrip.globalFreeDeliveryThreshold, 40.0);
+      expect(roundTrip.surgeLabel, 'Pluie');
+
+      // 3 km -> 3.00 + (1.5 * 1.00) = 4.50 -> * 1.2 + 1.00 = 6.40
+      expect(roundTrip.calculateDeliveryFee(3.0), 6.40);
+      // 8 km -> 3.00 + 6.50 = 9.50 * 1.2 + 1.00 = 12.40 -> capped at 8.50
+      expect(roundTrip.calculateDeliveryFee(8.0), 8.50);
+      // Free via global threshold
+      expect(roundTrip.calculateDeliveryFee(5.0, subtotalAmount: 42.0), 0.0);
+      // Restaurant threshold overrides before global
+      expect(
+        roundTrip.calculateDeliveryFee(
+          5.0,
+          subtotalAmount: 25.0,
+          restaurantFreeDeliveryThreshold: 20.0,
+        ),
+        0.0,
+      );
+    });
+
+    test('CartProvider dynamically recomputes fees when DeliveryPricingModel updates', () async {
+      SharedPreferences.setMockInitialValues({});
+      final cart = CartProvider(isUserAuthenticated: () => true);
+      await Future.delayed(Duration.zero);
+      cart.setClickAndCollect(false);
+      cart.setDistanceKm(2.0);
+      cart.addItem(CartItem(
+        id: 'p_dyn',
+        name: 'Menu',
+        priceHT: 12.0,
+        vatRate: 0.0,
+        quantity: 1,
+        category: 'Menus',
+        restaurantId: 'r1',
+        restaurantName: 'Test Resto',
+      ));
+
+      // Default config: delivery 2.50, smallOrder 2.00 (<15), service 5% of (12+2.5+2=16.50)=0.83
+      expect(cart.deliveryFee, 2.50);
+      expect(cart.smallOrderFee, 2.00);
+      expect(cart.managementFee, 0.83);
+      expect(cart.totalFinal, 17.33);
+
+      // Update pricing dynamically: baseFee 3.50, smallOrder disabled, serviceFeePercent 10%
+      cart.updateDeliveryPricing(const DeliveryPricingModel(
+        baseFee: 3.50,
+        smallOrderFeeEnabled: false,
+        serviceFeePercent: 10.0,
+      ));
+      expect(cart.deliveryFee, 3.50);
+      expect(cart.smallOrderFee, 0.00);
+      // service 10% of (12 + 3.50) = 1.55 -> total 17.05
+      expect(cart.managementFee, 1.55);
+      expect(cart.totalFinal, 17.05);
+    });
   });
 }

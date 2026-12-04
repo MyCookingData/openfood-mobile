@@ -267,11 +267,18 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Widget _buildSmallOrderPromoBanner(CartProvider cart) {
-    if (cart.isClickAndCollect || cart.items.isEmpty) return const SizedBox.shrink();
+    if (cart.isClickAndCollect || cart.items.isEmpty || !cart.pricing.smallOrderFeeEnabled) {
+      return const SizedBox.shrink();
+    }
 
     final isSmall = cart.isSmallOrder;
     final remaining = cart.remainingForFreeSmallOrder;
     final progress = cart.smallOrderProgress;
+    final feeStr = cart.smallOrderFeeAmount.toStringAsFixed(2).replaceAll('.', ',');
+    final threshShortStr = cart.smallOrderThreshold % 1 == 0
+        ? '${cart.smallOrderThreshold.toStringAsFixed(0)} €'
+        : '${cart.smallOrderThreshold.toStringAsFixed(2).replaceAll('.', ',')} €';
+    final threshFullStr = '${cart.smallOrderThreshold.toStringAsFixed(2).replaceAll('.', ',')} €';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -317,7 +324,9 @@ class _CartScreenState extends State<CartScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  isSmall ? "Bon plan : 2,00 € de taxe offerts dès 15 €" : "Bon plan débloqué : Taxe de 2,00 € offerte",
+                  isSmall
+                      ? "Bon plan : $feeStr € de frais offerts dès $threshShortStr"
+                      : "Bon plan débloqué : Frais de $feeStr € offerts",
                   style: TextStyle(
                     color: isSmall ? AppTheme.gold : AppTheme.greenXl,
                     fontSize: 13,
@@ -336,7 +345,7 @@ class _CartScreenState extends State<CartScreen> {
                   ),
                 ),
                 child: Text(
-                  isSmall ? "+ 2,00 € si < 15 €" : "2,00 € OFFERTS",
+                  isSmall ? "+ $feeStr € si < $threshShortStr" : "$feeStr € OFFERTS",
                   style: TextStyle(
                     color: isSmall ? AppTheme.gold : AppTheme.greenXl,
                     fontSize: 11,
@@ -349,8 +358,8 @@ class _CartScreenState extends State<CartScreen> {
           const SizedBox(height: 8),
           Text(
             isSmall
-                ? "Ajoutez encore ${remaining.toStringAsFixed(2)} € pour vous faire offrir intégralement les frais petite commande de 2,00 € !"
-                : "Félicitations ! Votre commande atteint 15,00 € : les frais petite commande de 2,00 € vous sont intégralement offerts.",
+                ? "Ajoutez encore ${remaining.toStringAsFixed(2).replaceAll('.', ',')} € pour vous faire offrir intégralement les frais petite commande de $feeStr € !"
+                : "Félicitations ! Votre commande atteint $threshFullStr : les frais petite commande de $feeStr € vous sont intégralement offerts.",
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.9),
               fontSize: 12,
@@ -508,14 +517,17 @@ class _CartScreenState extends State<CartScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text("Frais de service (5%)", style: TextStyle(color: AppTheme.muted, fontSize: 14)),
+              Text(
+                "Frais de service (${cart.serviceFeePercent % 1 == 0 ? cart.serviceFeePercent.toStringAsFixed(0) : cart.serviceFeePercent.toStringAsFixed(1).replaceAll('.', ',')} %)",
+                style: const TextStyle(color: AppTheme.muted, fontSize: 14),
+              ),
               Text(
                 "${cart.managementFee.toStringAsFixed(2)} €", 
                 style: const TextStyle(color: AppTheme.cream, fontSize: 14, fontWeight: FontWeight.w600)
               ),
             ],
           ),
-          if (!cart.isClickAndCollect) ...[
+          if (!cart.isClickAndCollect && cart.pricing.smallOrderFeeEnabled) ...[
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -533,7 +545,8 @@ class _CartScreenState extends State<CartScreen> {
                     ),
                     const SizedBox(width: 4),
                     Tooltip(
-                      message: "Frais de 2,00 € pour les commandes en livraison inférieures à 15,00 € (offerts dès 15,00 €).",
+                      message:
+                          "Frais de ${cart.smallOrderFeeAmount.toStringAsFixed(2).replaceAll('.', ',')} € pour les commandes en livraison inférieures à ${cart.smallOrderThreshold.toStringAsFixed(2).replaceAll('.', ',')} € (offerts dès ${cart.smallOrderThreshold.toStringAsFixed(2).replaceAll('.', ',')} €).",
                       child: Icon(
                         Icons.info_outline,
                         size: 14,
@@ -543,9 +556,9 @@ class _CartScreenState extends State<CartScreen> {
                   ],
                 ),
                 Text(
-                  cart.isSmallOrder 
-                    ? "+ 2,00 €" 
-                    : "Offerts (0,00 €)",
+                  cart.isSmallOrder
+                      ? "+ ${cart.smallOrderFee.toStringAsFixed(2).replaceAll('.', ',')} €"
+                      : "Offerts (0,00 €)",
                   style: TextStyle(
                     color: cart.isSmallOrder ? AppTheme.gold : AppTheme.greenXl,
                     fontSize: 14,
@@ -557,9 +570,9 @@ class _CartScreenState extends State<CartScreen> {
           ],
           if (cart.deliveryFee < 0) ...[
             const SizedBox(height: 8),
-            const Text(
-              "Désolé, vous êtes trop loin de ce restaurant (plus de 14km) pour être livré.", 
-              style: TextStyle(color: AppTheme.red, fontSize: 13, fontWeight: FontWeight.bold)
+            Text(
+              "Désolé, vous êtes trop loin de ce restaurant (plus de ${cart.maxDeliveryDistanceKm % 1 == 0 ? cart.maxDeliveryDistanceKm.toStringAsFixed(0) : cart.maxDeliveryDistanceKm.toStringAsFixed(1)}km) pour être livré.",
+              style: const TextStyle(color: AppTheme.red, fontSize: 13, fontWeight: FontWeight.bold)
             ),
           ],
           const SizedBox(height: 16),

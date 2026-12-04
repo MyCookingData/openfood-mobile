@@ -103,10 +103,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return;
       }
       
-      if (cart.distanceKm > 14.0) {
+      if (cart.distanceKm > cart.maxDeliveryDistanceKm) {
+        final maxKmLabel = cart.maxDeliveryDistanceKm % 1 == 0
+            ? cart.maxDeliveryDistanceKm.toStringAsFixed(0)
+            : cart.maxDeliveryDistanceKm.toStringAsFixed(1);
         UiFeedback.showError(
           context,
-          "Vous êtes à plus de 14km de ce restaurant. Livraison impossible.",
+          "Vous êtes à plus de ${maxKmLabel}km de ce restaurant. Livraison impossible.",
         );
         return;
       }
@@ -795,12 +798,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             _buildTicketRow('Code "${cart.activePromotion!.code}"', -cart.calculateDiscount(), isAccent: true),
                         if (!cart.isClickAndCollect) ...[
                           _buildTicketRow("Frais de livraison", cart.deliveryFee),
-                          if (cart.isSmallOrder)
-                            _buildTicketRow("Frais petite commande (< 15 €)", cart.smallOrderFee, isWarning: true)
-                          else
-                            _buildTicketRow("Frais petite commande", 0.0, isFreeBenefit: true),
+                          if (cart.pricing.smallOrderFeeEnabled)
+                            if (cart.isSmallOrder)
+                              _buildTicketRow(
+                                "Frais petite commande (< ${cart.smallOrderThreshold % 1 == 0 ? cart.smallOrderThreshold.toStringAsFixed(0) : cart.smallOrderThreshold.toStringAsFixed(2).replaceAll('.', ',')} €)",
+                                cart.smallOrderFee,
+                                isWarning: true,
+                              )
+                            else
+                              _buildTicketRow("Frais petite commande", 0.0, isFreeBenefit: true),
                         ],
-                        _buildTicketRow("Frais de service (5%)", cart.managementFee),
+                        _buildTicketRow(
+                          "Frais de service (${cart.serviceFeePercent % 1 == 0 ? cart.serviceFeePercent.toStringAsFixed(0) : cart.serviceFeePercent.toStringAsFixed(1).replaceAll('.', ',')} %)",
+                          cart.managementFee,
+                        ),
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 12),
                           child: Divider(color: Colors.white24, height: 1),

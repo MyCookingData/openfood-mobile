@@ -879,7 +879,7 @@ class _RestoScreenState extends State<RestoScreen> {
                               onTap: () => _showOpeningHoursModal(context, openingHours, actualRestoName),
                             ),
                             _buildInfoPill("⏱ 25–35 min"),
-                            _buildInfoPill("🛵 2,50€"),
+                            _buildInfoPill("🛵 dès ${cart.pricing.baseFee.toStringAsFixed(2).replaceAll('.', ',')}€"),
                             if (insta.isNotEmpty) _buildInfoPill("📷 Insta", onTap: () => launchUrl(Uri.parse(insta))),
                             if (fb.isNotEmpty) _buildInfoPill("📘 FB", onTap: () => launchUrl(Uri.parse(fb))),
                             if (tiktok.isNotEmpty) _buildInfoPill("🎵 TikTok", onTap: () => launchUrl(Uri.parse(tiktok))),

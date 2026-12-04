@@ -493,11 +493,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         }
                         
                         final loc = Provider.of<LocationProvider>(context, listen: false);
+                        final pricing = Provider.of<CartProvider>(context).pricing;
                         
                         return Column(
                           children: restaurants.map((restoData) {
                             double distanceKm = 0.0;
-                            double deliveryFeeNum = 2.50; // default
+                            double deliveryFeeNum = pricing.baseFee;
                             
                             if (loc.selectedAddress != null && restoData['lat'] != null && restoData['lng'] != null) {
                               const distance = Distance();
@@ -507,19 +508,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 LatLng((restoData['lat'] as num).toDouble(), (restoData['lng'] as num).toDouble())
                               ).toDouble();
                               
-                              if (distanceKm > 14.0) {
-                                deliveryFeeNum = -1.0; // Trop loin
-                              } else if (distanceKm <= 2.0) {
-                                deliveryFeeNum = 2.50;
-                              } else {
-                                double remaining = distanceKm - 2.0;
-                                double tier = remaining > 3.0 ? 3.0 : remaining;
-                                deliveryFeeNum = 2.50 + (tier * 0.80);
-                                remaining -= tier;
-                                if (remaining > 0) {
-                                  deliveryFeeNum += remaining * 1.20;
-                                }
-                              }
+                              deliveryFeeNum = pricing.calculateDeliveryFee(distanceKm);
+                            } else if (pricing.surgeEnabled) {
+                              deliveryFeeNum = pricing.calculateDeliveryFee(0.0);
                             }
                             
                             bool isAvailable = deliveryFeeNum >= 0.0;
