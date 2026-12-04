@@ -257,6 +257,7 @@ class CartProvider with ChangeNotifier {
   /// Applique explicitement un code promo
   void applyPromotion(PromoCodeModel? promo) {
     _activePromotion = promo;
+    _savePromoToPrefs();
     notifyListeners();
   }
 
@@ -282,7 +283,16 @@ class CartProvider with ChangeNotifier {
     double discountBase = 0.0;
 
     List<CartItem> applicableItems = _items.values.toList();
-    // Filtre par restaurant est géré en amont lors de la validation du code promo.
+    // Vérification du restaurant requis (utile si le code a été appliqué depuis une bannière avant ajout d'articles)
+    final reqResto = _activePromotion!.requiredRestaurantId?.trim();
+    if (reqResto != null && reqResto.isNotEmpty && _items.isNotEmpty) {
+      final firstItem = _items.values.first;
+      final itemRestoId = firstItem.restaurantId.trim();
+      final itemRestoName = (firstItem.restaurantName ?? '').trim();
+      if (itemRestoId != reqResto && itemRestoName != reqResto) {
+        return 0.0;
+      }
+    }
 
     // Filtre par produits applicables
     if (_activePromotion!.applicableProductIds != null && _activePromotion!.applicableProductIds!.isNotEmpty) {
@@ -402,6 +412,7 @@ class CartProvider with ChangeNotifier {
     // Si on vide le panier, on enlève aussi la promo active
     if (_items.isEmpty) {
       _activePromotion = null;
+      _savePromoToPrefs();
     }
 
     _saveCartToPrefs();
@@ -413,22 +424,53 @@ class CartProvider with ChangeNotifier {
     _items.clear();
     _activePromotion = null;
     _saveCartToPrefs();
+    _savePromoToPrefs();
     notifyListeners();
   }
 
   /// Persistance: Chargement
   Future<void> _loadCartFromPrefs() async {
     final prefs = await SharedPreferences.getInstance();
+    bool changed = false;
     final cartDataStr = prefs.getString('cart_data');
     if (cartDataStr != null) {
       try {
         final decodedData = json.decode(cartDataStr) as Map<String, dynamic>;
         _items = decodedData.map((key, value) => MapEntry(key, CartItem.fromJson(value)));
-        notifyListeners();
+        changed = true;
       } catch (e) {
         // Fallback en cas de changement de structure
         _items = {};
       }
+    }
+    final promoStr = prefs.getString('cart_active_promo');
+    if (promoStr != null && promoStr.isNotEmpty) {
+      try {
+        final promo = PromoCodeModel.fromJson(
+          Map<String, dynamic>.from(json.decode(promoStr) as Map),
+        );
+        if (promo.isValid()) {
+          _activePromotion = promo;
+          changed = true;
+        } else {
+          await prefs.remove('cart_active_promo');
+        }
+      } catch (_) {
+        await prefs.remove('cart_active_promo');
+      }
+    }
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
+  /// Persistance: Sauvegarde promo active
+  Future<void> _savePromoToPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_activePromotion == null) {
+      await prefs.remove('cart_active_promo');
+    } else {
+      await prefs.setString('cart_active_promo', json.encode(_activePromotion!.toJson()));
     }
   }
 

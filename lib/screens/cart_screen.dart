@@ -446,6 +446,50 @@ class _CartScreenState extends State<CartScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          if (cart.activePromotion != null) ...[
+            Builder(
+              builder: (_) {
+                final promo = cart.activePromotion!;
+                final discount = cart.calculateDiscount();
+                final String rightLabel = discount > 0
+                    ? "-${discount.toStringAsFixed(2)} €"
+                    : (promo.minAmount != null && cart.subtotalAmount < promo.minAmount!
+                        ? "Min. ${promo.minAmount!.toStringAsFixed(0)} €"
+                        : "Actif");
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.local_offer_rounded, color: AppTheme.greenXl, size: 15),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Code promo "${promo.code}"',
+                              style: const TextStyle(color: AppTheme.greenXl, fontSize: 13, fontWeight: FontWeight.w700),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: () => cart.applyPromotion(null),
+                            child: const Icon(Icons.close, color: AppTheme.muted, size: 15),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      rightLabel,
+                      style: const TextStyle(color: AppTheme.greenXl, fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
           // Frais de livraison
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,

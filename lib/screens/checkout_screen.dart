@@ -510,6 +510,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final loc = Provider.of<LocationProvider>(context, listen: false);
       final cart = Provider.of<CartProvider>(context, listen: false);
+      if (cart.activePromotion != null && _promoController.text.trim().isEmpty) {
+        _promoController.text = cart.activePromotion!.code;
+      }
       
       // Par défaut, si non connecté, forcer sur À emporter
       if (AuthService().currentUser == null) {
@@ -537,6 +540,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   Widget build(BuildContext context) {
     final cart = Provider.of<CartProvider>(context);
+    if (cart.activePromotion != null && _promoController.text.trim().isEmpty) {
+      _promoController.text = cart.activePromotion!.code;
+    }
     final bool isClosed = _restaurantOpenStatus != null && !_restaurantOpenStatus!.isOpen;
 
     return Stack(

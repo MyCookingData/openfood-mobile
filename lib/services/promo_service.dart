@@ -18,11 +18,30 @@ class PromoService {
           .limit(1)
           .get();
 
-      if (querySnapshot.docs.isEmpty) {
-        throw Exception("Ce code promo n'existe pas ou est inactif.");
+      Map<String, dynamic>? data;
+      String? resolvedDocId;
+      if (querySnapshot.docs.isNotEmpty) {
+        final doc = querySnapshot.docs.first;
+        data = Map<String, dynamic>.from(doc.data());
+        resolvedDocId = doc.id;
+      } else {
+        final rawId = codeText.trim();
+        if (rawId.isNotEmpty) {
+          final docById = await _firestore.collection('promo_codes').doc(rawId).get();
+          if (docById.exists && docById.data() != null && docById.data()!['isActive'] == true) {
+            data = Map<String, dynamic>.from(docById.data()!);
+            resolvedDocId = docById.id;
+          }
+        }
       }
 
-      final data = querySnapshot.docs.first.data();
+      if (data == null) {
+        throw Exception("Ce code promo n'existe pas ou est inactif.");
+      }
+      if ((data['id'] ?? '').toString().trim().isEmpty && resolvedDocId != null) {
+        data['id'] = resolvedDocId;
+      }
+
       final promo = PromoCodeModel.fromJson(data);
 
       if (!promo.isValid()) {

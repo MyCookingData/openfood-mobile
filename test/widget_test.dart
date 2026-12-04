@@ -1,7 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfood_models/openfood_models.dart';
 import 'package:openfood_mobile/providers/cart_provider.dart';
 import 'package:openfood_mobile/services/auth_service.dart';
+import 'package:openfood_mobile/utils/carousel_action_handler.dart';
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1326,6 +1328,101 @@ void main() {
       expect(cart.smallOrderFee, 2.00);
       expect(cart.managementFee, 0.16);
       expect(cart.totalFinal, 3.28);
+    });
+
+    test('CartProvider persists activePromotion across reload and enforces requiredRestaurantId', () async {
+      SharedPreferences.setMockInitialValues({});
+      final cart1 = CartProvider(isUserAuthenticated: () => true);
+      await Future.delayed(Duration.zero);
+
+      final promo = PromoCodeModel(
+        id: 'promo_qg',
+        code: 'BANNER5',
+        type: PromotionType.fixed,
+        value: 5.0,
+        requiredRestaurantId: 'resto_qg',
+      );
+      cart1.applyPromotion(promo);
+      await Future.delayed(Duration.zero);
+
+      // Reload a new CartProvider instance backed by the same mock SharedPreferences
+      final cart2 = CartProvider(isUserAuthenticated: () => true);
+      await Future.delayed(Duration.zero);
+      expect(cart2.activePromotion, isNotNull);
+      expect(cart2.activePromotion!.code, 'BANNER5');
+
+      // Adding an item from another restaurant yields 0 discount
+      cart2.addItem(CartItem(
+        id: 'p_other',
+        name: 'Autre Plat',
+        priceHT: 10.0,
+        vatRate: 0.0,
+        quantity: 1,
+        category: 'Plats',
+        restaurantId: 'resto_other',
+        restaurantName: 'Autre Resto',
+      ));
+      expect(cart2.calculateDiscount(), 0.0);
+
+      // Switching cart to the matching restaurant activates the discount
+      cart2.clearCart();
+      await Future.delayed(Duration.zero);
+      cart2.applyPromotion(promo);
+      await Future.delayed(Duration.zero);
+      cart2.addItem(CartItem(
+        id: 'p_qg',
+        name: 'Burger QG',
+        priceHT: 15.0,
+        vatRate: 0.0,
+        quantity: 1,
+        category: 'Burgers',
+        restaurantId: 'resto_qg',
+        restaurantName: 'QG StreetFood',
+      ));
+      expect(cart2.calculateDiscount(), 5.0);
+    });
+
+    test('CarouselModel round-trips open_product and open_promo_code and parses gradient hex safely', () {
+      final prodBanner = CarouselModel(
+        id: 'c_prod',
+        emoji: '🍔',
+        title: 'Burger Vedette',
+        subtitle: 'Nouveau',
+        tagText: 'TOP',
+        chipText: '',
+        gradientColorsHex: ['#1E8B3A', '#104A1F'],
+        ctaText: 'Commander',
+        actionType: CarouselActionType.open_product,
+        actionPayload: 'prod_123',
+        targetRestaurantId: 'resto_1',
+      );
+      final prodDecoded = CarouselModel.fromJson(prodBanner.toJson());
+      expect(prodDecoded.actionType, CarouselActionType.open_product);
+      expect(prodDecoded.actionPayload, 'prod_123');
+      expect(prodDecoded.targetRestaurantId, 'resto_1');
+
+      final promoBanner = CarouselModel(
+        id: 'c_promo',
+        emoji: '🏷️',
+        title: 'Promo -5 €',
+        subtitle: 'Code',
+        tagText: 'PROMO',
+        chipText: '-5€',
+        gradientColorsHex: ['invalid', '#FF5500'],
+        ctaText: 'Activer',
+        actionType: CarouselActionType.open_promo_code,
+        actionPayload: 'OPEN5',
+      );
+      final promoDecoded = CarouselModel.fromJson(promoBanner.toJson());
+      expect(promoDecoded.actionType, CarouselActionType.open_promo_code);
+      expect(promoDecoded.actionPayload, 'OPEN5');
+
+      final safeColors = CarouselActionHandler.parseGradientColors(promoDecoded.gradientColorsHex);
+      expect(safeColors.length, 2);
+      expect(safeColors[0], const Color(0xFFFF5500));
+
+      final emptyFallback = CarouselActionHandler.parseGradientColors(const []);
+      expect(emptyFallback, const [Color(0xFF061209), Color(0xFF1B6035)]);
     });
   });
 }

@@ -17,11 +17,20 @@ import '../cart_screen.dart';
 import 'widgets/hero_slider.dart';
 import '../../utils/restaurant_helper.dart';
 import '../../utils/ui_feedback.dart';
+import '../../utils/carousel_action_handler.dart';
 
 class RestoScreen extends StatefulWidget {
   final String restaurantName;
   final String? restaurantId;
-  const RestoScreen({super.key, this.restaurantName = 'Open Food', this.restaurantId});
+  final String? initialProductId;
+  final ProductModel? initialProduct;
+  const RestoScreen({
+    super.key,
+    this.restaurantName = 'Open Food',
+    this.restaurantId,
+    this.initialProductId,
+    this.initialProduct,
+  });
 
   @override
   State<RestoScreen> createState() => _RestoScreenState();
@@ -38,6 +47,7 @@ class _RestoScreenState extends State<RestoScreen> {
   String? _watchedRestaurantId;
   Stream<DocumentSnapshot>? _restaurantDocStream;
   Stream<QuerySnapshot>? _productsStream;
+  bool _initialProductOpened = false;
 
   void _ensureRestaurantStreams(String restaurantId) {
     if (_watchedRestaurantId != restaurantId) {
@@ -531,6 +541,43 @@ class _RestoScreenState extends State<RestoScreen> {
 
                           final docs = snapshot.data?.docs ?? [];
 
+                          if (!_initialProductOpened &&
+                              (snapshot.hasData || widget.initialProduct != null) &&
+                              (widget.initialProductId != null || widget.initialProduct != null)) {
+                            ProductModel? targetProduct;
+                            if (widget.initialProductId != null && docs.isNotEmpty) {
+                              for (final d in docs) {
+                                if (d.id == widget.initialProductId) {
+                                  final pData = Map<String, dynamic>.from(d.data() as Map);
+                                  pData['id'] = d.id;
+                                  pData['restaurantId'] = restaurantId;
+                                  if (pData['restaurantName'] == null ||
+                                      pData['restaurantName'].toString().trim().isEmpty ||
+                                      RestaurantHelper.isRawId(pData['restaurantName'].toString())) {
+                                    pData['restaurantName'] = actualRestoName;
+                                  }
+                                  targetProduct = ProductModel.fromJson(pData);
+                                  break;
+                                }
+                              }
+                            }
+                            targetProduct ??= widget.initialProduct;
+                            if (targetProduct != null) {
+                              _initialProductOpened = true;
+                              final resolvedProduct = targetProduct;
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!mounted) return;
+                                PersoModal.show(
+                                  context,
+                                  product: resolvedProduct,
+                                  emoji: "",
+                                  isRestaurantOpen: openStatus.isOpen,
+                                  closedStatusMessage: openStatus.nextChangeText,
+                                );
+                              });
+                            }
+                          }
+
                           if (restoImage.isEmpty && docs.isNotEmpty) {
                             for (var d in docs) {
                               final pData = d.data() as Map<String, dynamic>;
@@ -761,19 +808,27 @@ class _RestoScreenState extends State<RestoScreen> {
                               children: carouselSnap.data!.map((c) {
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 10, left: 4, right: 4),
-                                  child: BannerCard(
-                                    emoji: c.emoji,
-                                    title: c.title,
-                                    subtitle: c.subtitle,
-                                    tagText: c.tagText,
-                                    chipText: c.chipText,
-                                    gradientColors: c.gradientColorsHex
-                                        .map((hex) => Color(int.parse(hex.replaceAll('#', '0xFF'))))
-                                        .toList(),
-                                    ctaText: c.ctaText,
-                                    isSponsored: c.isSponsored,
-                                    imageUrl: c.imageUrl,
-                                    logoUrl: c.logoUrl,
+                                  child: GestureDetector(
+                                    onTap: () => CarouselActionHandler.handleTap(
+                                      context,
+                                      c,
+                                      currentRestaurantId: restaurantId,
+                                      currentRestaurantName: actualRestoName,
+                                      currentRestaurantIsOpen: openStatus.isOpen,
+                                      currentRestaurantClosedMessage: openStatus.nextChangeText,
+                                    ),
+                                    child: BannerCard(
+                                      emoji: c.emoji,
+                                      title: c.title,
+                                      subtitle: c.subtitle,
+                                      tagText: c.tagText,
+                                      chipText: c.chipText,
+                                      gradientColors: CarouselActionHandler.parseGradientColors(c.gradientColorsHex),
+                                      ctaText: c.ctaText,
+                                      isSponsored: c.isSponsored,
+                                      imageUrl: c.imageUrl,
+                                      logoUrl: c.logoUrl,
+                                    ),
                                   ),
                                 );
                               }).toList(),
