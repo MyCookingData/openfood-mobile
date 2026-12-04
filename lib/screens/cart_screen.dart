@@ -349,8 +349,8 @@ class _CartScreenState extends State<CartScreen> {
           const SizedBox(height: 8),
           Text(
             isSmall
-                ? "Ajoutez encore ${remaining.toStringAsFixed(2)} € pour vous faire offrir intégralement la taxe petite commande de 2,00 € !"
-                : "Félicitations ! Votre commande atteint 15,00 € : la taxe petite commande de 2,00 € vous est intégralement offerte.",
+                ? "Ajoutez encore ${remaining.toStringAsFixed(2)} € pour vous faire offrir intégralement les frais petite commande de 2,00 € !"
+                : "Félicitations ! Votre commande atteint 15,00 € : les frais petite commande de 2,00 € vous sont intégralement offerts.",
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.9),
               fontSize: 12,
@@ -480,7 +480,7 @@ class _CartScreenState extends State<CartScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      "Taxe petite commande",
+                      "Frais petite commande",
                       style: TextStyle(
                         color: cart.isSmallOrder ? AppTheme.gold : AppTheme.muted,
                         fontSize: 14,
@@ -489,7 +489,7 @@ class _CartScreenState extends State<CartScreen> {
                     ),
                     const SizedBox(width: 4),
                     Tooltip(
-                      message: "Taxe de 2,00 € pour les commandes en livraison inférieures à 15,00 € (offerte dès 15,00 €).",
+                      message: "Frais de 2,00 € pour les commandes en livraison inférieures à 15,00 € (offerts dès 15,00 €).",
                       child: Icon(
                         Icons.info_outline,
                         size: 14,
@@ -501,7 +501,7 @@ class _CartScreenState extends State<CartScreen> {
                 Text(
                   cart.isSmallOrder 
                     ? "+ 2,00 €" 
-                    : "Offerte (0,00 €)",
+                    : "Offerts (0,00 €)",
                   style: TextStyle(
                     color: cart.isSmallOrder ? AppTheme.gold : AppTheme.greenXl,
                     fontSize: 14,

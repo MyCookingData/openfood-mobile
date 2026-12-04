@@ -172,14 +172,14 @@ class CartProvider with ChangeNotifier {
   /// Montant effectif des frais de petite commande (2.00 € si sous-total < 15 € en livraison, 0 € sinon)
   double get smallOrderFee => isSmallOrder ? smallOrderFeeAmount : 0.0;
 
-  /// Montant restant à ajouter au panier pour annuler la taxe de petite commande (Reverse promo)
+  /// Montant restant à ajouter au panier pour annuler les frais petite commande (Reverse promo)
   double get remainingForFreeSmallOrder {
     if (!isSmallOrder) return 0.0;
     final diff = smallOrderThreshold - subtotalAmount;
     return diff > 0 ? double.parse(diff.toStringAsFixed(2)) : 0.0;
   }
 
-  /// Progression vers l'exemption de la taxe petite commande (0.0 -> 1.0)
+  /// Progression vers l'exemption des frais petite commande (0.0 -> 1.0)
   double get smallOrderProgress {
     if (_items.isEmpty) return 0.0;
     if (subtotalAmount >= smallOrderThreshold) return 1.0;

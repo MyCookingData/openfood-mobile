@@ -443,7 +443,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         (order.deliveryFee ?? 0) > 0 ? _fmtEur(order.deliveryFee!) : 'Offerts',
                       ),
                     if ((order.smallOrderFee ?? 0) > 0)
-                      _summaryRow('Taxe petite commande', _fmtEur(order.smallOrderFee!)),
+                      _summaryRow('Frais petite commande', _fmtEur(order.smallOrderFee!)),
                     if ((order.managementFee ?? 0) > 0)
                       _summaryRow('Frais de service', _fmtEur(order.managementFee!)),
                     const Padding(

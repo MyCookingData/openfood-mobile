@@ -758,9 +758,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         if (!cart.isClickAndCollect) ...[
                           _buildTicketRow("Frais de livraison", cart.deliveryFee),
                           if (cart.isSmallOrder)
-                            _buildTicketRow("Taxe petite commande (< 15 €)", cart.smallOrderFee, isWarning: true)
+                            _buildTicketRow("Frais petite commande (< 15 €)", cart.smallOrderFee, isWarning: true)
                           else
-                            _buildTicketRow("Taxe petite commande", 0.0, isFreeBenefit: true),
+                            _buildTicketRow("Frais petite commande", 0.0, isFreeBenefit: true),
                         ],
                         _buildTicketRow("Frais de service (5%)", cart.managementFee),
                         const Padding(
@@ -875,7 +875,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } else if (isFreeBenefit) {
       textColor = AppTheme.greenXl;
       labelColor = AppTheme.muted2;
-      displayAmount = "Offerte (0,00 €)";
+      displayAmount = "Offerts (0,00 €)";
     }
 
     return Padding(
