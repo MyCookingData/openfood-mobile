@@ -3,6 +3,7 @@ import 'package:openfood_models/openfood_models.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../core/theme.dart';
+import '../services/database_service.dart';
 import '../widgets/dish_card.dart';
 import '../widgets/perso_modal.dart';
 import 'search_modal.dart';
@@ -41,38 +42,50 @@ class ExplorerScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: query.snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+      body: StreamBuilder<Set<String>>(
+        stream: DatabaseService().getVisibleRestaurantKeys(),
+        builder: (context, visibleSnap) {
+          if (!visibleSnap.hasData) {
             return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
           }
+          final visibleKeys = visibleSnap.data!;
+          return StreamBuilder<QuerySnapshot>(
+            stream: query.snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
+              }
 
-          if (snapshot.hasError) {
-            return const Center(
-              child: Text("Erreur de chargement", style: TextStyle(color: AppTheme.redL)),
-            );
-          }
+              if (snapshot.hasError) {
+                return const Center(
+                  child: Text("Erreur de chargement", style: TextStyle(color: AppTheme.redL)),
+                );
+              }
 
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.restaurant, color: AppTheme.muted, size: 40),
-                  const SizedBox(height: 16),
-                  Text(
-                    "Aucun plat trouvé !",
-                    style: AppTheme.titleStyle.copyWith(color: AppTheme.muted, fontSize: 16),
+              final docs = (snapshot.data?.docs ?? [])
+                  .where((doc) => DatabaseService.isProductFromVisibleRestaurant(
+                        doc.data() as Map<String, dynamic>,
+                        visibleKeys,
+                      ))
+                  .toList();
+
+              if (docs.isEmpty) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.restaurant, color: AppTheme.muted, size: 40),
+                      const SizedBox(height: 16),
+                      Text(
+                        "Aucun plat trouvé !",
+                        style: AppTheme.titleStyle.copyWith(color: AppTheme.muted, fontSize: 16),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            );
-          }
+                );
+              }
 
-          final docs = snapshot.data!.docs;
-
-          return GridView.builder(
+              return GridView.builder(
             padding: const EdgeInsets.all(20),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
@@ -113,6 +126,8 @@ class ExplorerScreen extends StatelessWidget {
                   onAdd: product.isAvailable ? () => PersoModal.show(context, product: product, emoji: "") : null,
                 ),
               ).animate().fade(duration: 400.ms, delay: (index * 50).ms).slideY(begin: 0.1, curve: Curves.easeOutQuad);
+            },
+          );
             },
           );
         },

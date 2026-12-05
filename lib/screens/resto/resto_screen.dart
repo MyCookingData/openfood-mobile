@@ -466,10 +466,55 @@ class _RestoScreenState extends State<RestoScreen> {
                 stream: _restaurantDocStream,
                 builder: (context, liveRestoSnap) {
                   Map<String, dynamic>? rd = initialRd;
-                  if (liveRestoSnap.hasData &&
-                      liveRestoSnap.data!.exists &&
-                      liveRestoSnap.data!.data() != null) {
-                    rd = liveRestoSnap.data!.data() as Map<String, dynamic>;
+                  if (liveRestoSnap.hasData) {
+                    if (liveRestoSnap.data!.exists && liveRestoSnap.data!.data() != null) {
+                      rd = liveRestoSnap.data!.data() as Map<String, dynamic>;
+                    } else {
+                      rd = null;
+                    }
+                  }
+
+                  final bool isDeleted = restoSnap.hasData &&
+                      restoSnap.data!.docs.isEmpty &&
+                      (!liveRestoSnap.hasData || !liveRestoSnap.data!.exists);
+                  final bool isHidden = rd != null && RestaurantModel.isHiddenMap(rd);
+
+                  if (isDeleted || isHidden) {
+                    return SafeArea(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(28.0),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.storefront_outlined, color: AppTheme.muted, size: 54),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Ce restaurant n\'est actuellement plus disponible.',
+                                textAlign: TextAlign.center,
+                                style: AppTheme.titleStyle.copyWith(fontSize: 18),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Découvrez nos autres restaurants partenaires ouverts près de chez vous.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: AppTheme.muted, fontSize: 13.5),
+                              ),
+                              const SizedBox(height: 22),
+                              ElevatedButton.icon(
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: const Icon(Icons.arrow_back),
+                                label: const Text('Retour'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.green,
+                                  foregroundColor: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
                   }
 
                   String actualRestoName = widget.restaurantName;

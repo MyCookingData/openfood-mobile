@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openfood_models/openfood_models.dart';
 import 'package:openfood_mobile/providers/cart_provider.dart';
 import 'package:openfood_mobile/services/auth_service.dart';
+import 'package:openfood_mobile/services/database_service.dart';
 import 'package:openfood_mobile/services/notification_service.dart';
 import 'package:openfood_mobile/services/order_notification_service.dart';
 import 'package:openfood_mobile/utils/carousel_action_handler.dart';
+import 'package:openfood_mobile/utils/opening_hours_helper.dart' as mobile_hours;
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1601,6 +1603,91 @@ void main() {
         'status': 2,
         'driverName': 'Marc',
       });
+    });
+
+    test('RestaurantModel visibility, disabled hiding, sales deletion rules and OpeningHoursHelper guard', () {
+      final active = RestaurantModel(id: 'r1', name: 'Grill Créole', imageUrl: '');
+      expect(active.isDisabled, isFalse);
+      expect(active.isVisibleToCustomers, isTrue);
+      expect(RestaurantModel.isHiddenMap(active.toJson()), isFalse);
+
+      final hiddenByStatus = RestaurantModel.fromJson({
+        'id': 'r2',
+        'name': 'Caché Resto',
+        'imageUrl': '',
+        'status': 'caché',
+      });
+      expect(hiddenByStatus.isDisabled, isTrue);
+      expect(hiddenByStatus.isVisibleToCustomers, isFalse);
+      expect(RestaurantModel.isHiddenMap(hiddenByStatus.toJson()), isTrue);
+
+      final hiddenByFlag = RestaurantModel.fromJson({
+        'id': 'r3',
+        'name': 'Disabled Resto',
+        'imageUrl': '',
+        'status': 'actif',
+        'isDisabled': true,
+      });
+      expect(hiddenByFlag.isDisabled, isTrue);
+      expect(hiddenByFlag.status, RestaurantModel.hiddenStatus);
+      expect(hiddenByFlag.isVisibleToCustomers, isFalse);
+      expect(RestaurantModel.isHiddenMap({'isDisabled': true, 'status': 'actif'}), isTrue);
+      expect(RestaurantModel.isHiddenMap(null), isTrue);
+
+      final tempClosed = RestaurantModel.fromJson({
+        'id': 'r4',
+        'name': 'Fermé Temporairement',
+        'imageUrl': '',
+        'status': 'inactif',
+      });
+      expect(tempClosed.isDisabled, isFalse);
+      expect(tempClosed.isVisibleToCustomers, isTrue);
+
+      // Sales count guard for deletion
+      expect(RestaurantModel.countSalesFromOrderMaps(const []), 0);
+      expect(
+        RestaurantModel.countSalesFromOrderMaps([
+          {'status': 4, 'paymentStatus': 'cancelled'},
+          {'status': 4},
+        ]),
+        0,
+      );
+      expect(
+        RestaurantModel.countSalesFromOrderMaps([
+          {'status': 4, 'paymentStatus': 'cancelled'},
+          {'status': 3, 'paymentStatus': 'captured'},
+        ]),
+        1,
+      );
+      expect(
+        RestaurantModel.countSalesFromOrderMaps([
+          {'status': 4, 'paymentStatus': 'captured_manual_override'},
+        ]),
+        1,
+      );
+      expect(
+        RestaurantModel.countSalesFromOrderMaps([
+          {'status': 0, 'paymentStatus': 'pending'},
+        ]),
+        1,
+      );
+
+      // OpeningHoursHelper treats hidden status as unavailable/closed
+      final sharedHiddenStatus = OpeningHoursHelper.getStatus(null, manualStatus: 'caché');
+      expect(sharedHiddenStatus.isOpen, isFalse);
+      final mobileHiddenStatus = mobile_hours.OpeningHoursHelper.getStatus(null, manualStatus: 'caché');
+      expect(mobileHiddenStatus.isOpen, isFalse);
+
+      // Product visibility filtering
+      final visibleKeys = {'r1', 'grill créole'};
+      expect(
+        DatabaseService.isProductFromVisibleRestaurant({'restaurantId': 'r1 · Grill Créole'}, visibleKeys),
+        isTrue,
+      );
+      expect(
+        DatabaseService.isProductFromVisibleRestaurant({'restaurantId': 'r2', 'restaurantName': 'Caché Resto'}, visibleKeys),
+        isFalse,
+      );
     });
   });
 }

@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../core/theme.dart';
 import 'resto/resto_screen.dart';
 import '../services/analytics_service.dart';
+import '../services/database_service.dart';
 import '../utils/restaurant_helper.dart';
 
 class SearchModal extends StatefulWidget {
@@ -116,23 +117,32 @@ class _SearchModalState extends State<SearchModal> {
   }
 
   Widget _buildResults() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('products').snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
+    return StreamBuilder<Set<String>>(
+      stream: DatabaseService().getVisibleRestaurantKeys(),
+      builder: (context, visibleSnap) {
+        if (!visibleSnap.hasData) {
           return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
         }
+        final visibleKeys = visibleSnap.data!;
+        return StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance.collection('products').snapshots(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
+            }
 
-        final allDocs = snapshot.data!.docs;
-        // Simple client-side search simulation for demonstration
-        final results = allDocs.where((doc) {
-          final data = doc.data() as Map<String, dynamic>;
-          final name = (data['name'] ?? '').toString().toLowerCase();
-          final restaurantName = (data['restaurantId'] ?? '').toString().toLowerCase();
-          final category = (data['category'] ?? '').toString().toLowerCase();
-          
-          return name.contains(_query) || restaurantName.contains(_query) || category.contains(_query);
-        }).toList();
+            final allDocs = snapshot.data!.docs;
+            final results = allDocs.where((doc) {
+              final data = doc.data() as Map<String, dynamic>;
+              if (!DatabaseService.isProductFromVisibleRestaurant(data, visibleKeys)) {
+                return false;
+              }
+              final name = (data['name'] ?? '').toString().toLowerCase();
+              final restaurantName = (data['restaurantName'] ?? data['restaurantId'] ?? '').toString().toLowerCase();
+              final category = (data['category'] ?? '').toString().toLowerCase();
+
+              return name.contains(_query) || restaurantName.contains(_query) || category.contains(_query);
+            }).toList();
 
         if (results.isEmpty) {
           return Center(
@@ -207,6 +217,8 @@ class _SearchModalState extends State<SearchModal> {
                 )));
               },
             ).animate().fade(duration: 300.ms, delay: (index * 50).ms).slideX(begin: 0.1, curve: Curves.easeOut);
+          },
+        );
           },
         );
       },

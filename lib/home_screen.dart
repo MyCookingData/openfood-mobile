@@ -368,44 +368,68 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 12),
                   SizedBox(
                     height: 195,
-                    child: StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance.collection('products').limit(5).snapshots(),
-                      builder: (context, snapshot) {
-                        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                           return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
+                    child: StreamBuilder<Set<String>>(
+                      stream: DatabaseService().getVisibleRestaurantKeys(),
+                      builder: (context, visibleSnap) {
+                        if (!visibleSnap.hasData) {
+                          return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
                         }
-                        
-                        return ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          physics: const BouncingScrollPhysics(),
-                          children: snapshot.data!.docs.map((doc) {
-                            final data = doc.data() as Map<String, dynamic>;
-                            data['id'] = doc.id;
-                            final rId = (data['restaurantId'] ?? '').toString();
-                            if (data['restaurantName'] == null || data['restaurantName'].toString().trim().isEmpty || RestaurantHelper.isRawId(data['restaurantName'].toString())) {
-                              data['restaurantName'] = RestaurantHelper.cleanRestaurantName(rId);
+                        final visibleKeys = visibleSnap.data!;
+                        return StreamBuilder<QuerySnapshot>(
+                          stream: FirebaseFirestore.instance.collection('products').limit(30).snapshots(),
+                          builder: (context, snapshot) {
+                            if (!snapshot.hasData) {
+                              return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
                             }
-                            final product = ProductModel.fromJson(data);
-                            final displayRestoName = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
-                            
-                            return JuicyWrapper(
-                              onTap: product.isAvailable ? () => PersoModal.show(context, product: product, emoji: "") : () {},
-                              child: DishCard(
-                                title: product.name,
-                                restaurant: displayRestoName,
-                                price: product.priceHT * (1 + product.vatRate / 100),
-                                emoji: "",
-                                badgeText: product.badgeText.isNotEmpty ? product.badgeText : "NOUVEAU",
-                                isAvailable: product.isAvailable,
-                                imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
-                                imageUrl: product.image,
-                                onAdd: product.isAvailable ? () => PersoModal.show(context, product: product, emoji: "") : null,
-                              ),
-                            ).animate().fade(duration: 400.ms, delay: (doc.reference.id.hashCode % 5 * 100).ms).slideX(begin: 0.1, curve: Curves.easeOutQuad);
-                          }).toList(),
+                            final visibleDocs = snapshot.data!.docs
+                                .where((doc) => DatabaseService.isProductFromVisibleRestaurant(
+                                      doc.data() as Map<String, dynamic>,
+                                      visibleKeys,
+                                    ))
+                                .take(5)
+                                .toList();
+                            if (visibleDocs.isEmpty) {
+                              return const Center(
+                                child: Text(
+                                  "Aucun plat disponible pour le moment",
+                                  style: TextStyle(color: AppTheme.muted, fontSize: 13),
+                                ),
+                              );
+                            }
+
+                            return ListView(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              physics: const BouncingScrollPhysics(),
+                              children: visibleDocs.map((doc) {
+                                final data = doc.data() as Map<String, dynamic>;
+                                data['id'] = doc.id;
+                                final rId = (data['restaurantId'] ?? '').toString();
+                                if (data['restaurantName'] == null || data['restaurantName'].toString().trim().isEmpty || RestaurantHelper.isRawId(data['restaurantName'].toString())) {
+                                  data['restaurantName'] = RestaurantHelper.cleanRestaurantName(rId);
+                                }
+                                final product = ProductModel.fromJson(data);
+                                final displayRestoName = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
+
+                                return JuicyWrapper(
+                                  onTap: product.isAvailable ? () => PersoModal.show(context, product: product, emoji: "") : () {},
+                                  child: DishCard(
+                                    title: product.name,
+                                    restaurant: displayRestoName,
+                                    price: product.priceHT * (1 + product.vatRate / 100),
+                                    emoji: "",
+                                    badgeText: product.badgeText.isNotEmpty ? product.badgeText : "NOUVEAU",
+                                    isAvailable: product.isAvailable,
+                                    imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
+                                    imageUrl: product.image,
+                                    onAdd: product.isAvailable ? () => PersoModal.show(context, product: product, emoji: "") : null,
+                                  ),
+                                ).animate().fade(duration: 400.ms, delay: (doc.reference.id.hashCode % 5 * 100).ms).slideX(begin: 0.1, curve: Curves.easeOutQuad);
+                              }).toList(),
+                            );
+                          },
                         );
-                      }
+                      },
                     ),
                   ),
                   const SizedBox(height: 26),

@@ -151,7 +151,15 @@ class RestaurantHelper {
         }
       }
 
-      if (data == null) return openFallback;
+      if (data == null || RestaurantModel.isHiddenMap(data)) {
+        return const RestaurantOpenStatus(
+          isOpen: false,
+          shortStatus: 'Indisponible',
+          detailStatus: 'Restaurant désactivé',
+          nextChangeText: 'Indisponible actuellement',
+          isClosedForDay: true,
+        );
+      }
 
       Map<String, dynamic>? openingHours;
       if (data['openingHours'] is Map) {

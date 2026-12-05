@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:openfood_models/openfood_models.dart';
 import '../utils/restaurant_helper.dart';
 
 class DatabaseService {
@@ -15,8 +16,38 @@ class DatabaseService {
           RestaurantHelper.registerRestaurant(doc.id, name);
         }
         return data;
-      }).where((data) => data['status'] != 'caché').toList();
+      }).where((data) => !RestaurantModel.isHiddenMap(data)).toList();
     });
+  }
+
+  /// Flux temps réel des identifiants et noms des restaurants visibles aux clients.
+  Stream<Set<String>> getVisibleRestaurantKeys() {
+    return getRestaurants().map((restaurants) {
+      final keys = <String>{};
+      for (final r in restaurants) {
+        final id = (r['id'] ?? '').toString().trim();
+        final name = (r['name'] ?? '').toString().trim();
+        if (id.isNotEmpty) keys.add(id.toLowerCase());
+        if (name.isNotEmpty) keys.add(name.toLowerCase());
+      }
+      return keys;
+    });
+  }
+
+  /// Indique si un document produit appartient à un restaurant visible dans [visibleKeys].
+  static bool isProductFromVisibleRestaurant(
+    Map<String, dynamic> productData,
+    Set<String> visibleKeys,
+  ) {
+    final rawRestoId = (productData['restaurantId'] ?? '').toString().split(' · ').first.trim().toLowerCase();
+    final rawRestoName = (productData['restaurantName'] ?? '').toString().split(' · ').first.trim().toLowerCase();
+    if (rawRestoId.isNotEmpty && visibleKeys.contains(rawRestoId)) {
+      return true;
+    }
+    if (rawRestoName.isNotEmpty && visibleKeys.contains(rawRestoName)) {
+      return true;
+    }
+    return false;
   }
 
   /// Récupère le menu d'un restaurant spécifique en temps réel
@@ -193,6 +224,19 @@ class DatabaseService {
     final tagsToSearch =
         activeTags.isEmpty ? ['Rapide'] : activeTags.take(10).toList();
 
+    final restosSnap = await firestore.collection('restaurants').get();
+    final Set<String> visibleRestoKeys = <String>{};
+    for (final doc in restosSnap.docs) {
+      final rData = doc.data();
+      if (RestaurantModel.isHiddenMap(rData)) continue;
+      visibleRestoKeys.add(doc.id.toLowerCase());
+      final rName = (rData['name'] ?? '').toString().trim().toLowerCase();
+      if (rName.isNotEmpty) {
+        visibleRestoKeys.add(rName);
+      }
+    }
+    if (visibleRestoKeys.isEmpty) return null;
+
     List<QueryDocumentSnapshot<Map<String, dynamic>>> validDocs = [];
 
     try {
@@ -200,10 +244,13 @@ class DatabaseService {
           .collection('products')
           .where('tags', arrayContainsAny: tagsToSearch)
           .get();
-      validDocs = menus.docs;
+      validDocs = menus.docs
+          .where((doc) => isProductFromVisibleRestaurant(doc.data(), visibleRestoKeys))
+          .toList();
     } catch (e) {
       var allMenus = await firestore.collection('products').get();
       validDocs = allMenus.docs.where((doc) {
+        if (!isProductFromVisibleRestaurant(doc.data(), visibleRestoKeys)) return false;
         final dTags = List<String>.from(doc.data()['tags'] ?? []);
         return dTags.any((t) => tagsToSearch.contains(t));
       }).toList();
@@ -211,7 +258,9 @@ class DatabaseService {
 
     if (validDocs.isEmpty) {
       var allMenus = await firestore.collection('products').get();
-      validDocs = allMenus.docs;
+      validDocs = allMenus.docs
+          .where((doc) => isProductFromVisibleRestaurant(doc.data(), visibleRestoKeys))
+          .toList();
       if (validDocs.isEmpty) return null;
     }
 

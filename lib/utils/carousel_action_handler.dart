@@ -34,18 +34,20 @@ class CarouselActionHandler {
     return parsed;
   }
 
-  static Future<Map<String, String>> _resolveRestaurantInfo(String rawIdentifier) async {
+  static Future<Map<String, dynamic>> _resolveRestaurantInfo(String rawIdentifier) async {
     final clean = rawIdentifier.trim();
-    if (clean.isEmpty) return {'id': '', 'name': 'Restaurant'};
+    if (clean.isEmpty) return {'id': '', 'name': 'Restaurant', 'visible': false};
     final firestore = FirebaseFirestore.instance;
 
     try {
       final byId = await firestore.collection('restaurants').doc(clean).get();
       if (byId.exists) {
-        final name = (byId.data()?['name'] as String?)?.trim();
+        final data = byId.data();
+        final name = (data?['name'] as String?)?.trim();
         return {
           'id': byId.id,
           'name': (name != null && name.isNotEmpty) ? name : clean,
+          'visible': !RestaurantModel.isHiddenMap(data),
         };
       }
       final byName = await firestore
@@ -55,15 +57,17 @@ class CarouselActionHandler {
           .get();
       if (byName.docs.isNotEmpty) {
         final doc = byName.docs.first;
-        final name = (doc.data()['name'] as String?)?.trim();
+        final data = doc.data();
+        final name = (data['name'] as String?)?.trim();
         return {
           'id': doc.id,
           'name': (name != null && name.isNotEmpty) ? name : clean,
+          'visible': !RestaurantModel.isHiddenMap(data),
         };
       }
     } catch (_) {}
 
-    return {'id': clean, 'name': clean};
+    return {'id': clean, 'name': clean, 'visible': false};
   }
 
   static Future<void> handleTap(
@@ -124,8 +128,14 @@ class CarouselActionHandler {
     if (payload.isEmpty) return;
 
     final resolved = await _resolveRestaurantInfo(payload);
-    final restoId = resolved['id'] ?? payload;
-    final restoName = resolved['name'] ?? payload;
+    if (resolved['visible'] != true) {
+      if (context.mounted) {
+        UiFeedback.showWarning(context, 'Ce restaurant n\'est actuellement plus disponible.');
+      }
+      return;
+    }
+    final restoId = (resolved['id'] ?? payload).toString();
+    final restoName = (resolved['name'] ?? payload).toString();
 
     if (currentRestaurantId != null &&
         currentRestaurantId.trim().isNotEmpty &&
@@ -178,9 +188,15 @@ class CarouselActionHandler {
         String resolvedRestoName = (prodData['restaurantName']?.toString().trim() ?? '');
         if (rawRestoId.isNotEmpty) {
           final resolved = await _resolveRestaurantInfo(rawRestoId);
-          resolvedRestoId = resolved['id'] ?? rawRestoId;
+          if (resolved['visible'] != true) {
+            if (context.mounted) {
+              UiFeedback.showWarning(context, 'Ce restaurant n\'est actuellement plus disponible.');
+            }
+            return;
+          }
+          resolvedRestoId = (resolved['id'] ?? rawRestoId).toString();
           if (resolvedRestoName.isEmpty || RestaurantHelper.isRawId(resolvedRestoName)) {
-            resolvedRestoName = resolved['name'] ?? rawRestoId;
+            resolvedRestoName = (resolved['name'] ?? rawRestoId).toString();
           }
         } else if (resolvedRestoName.isEmpty) {
           resolvedRestoName = currentRestaurantName ?? 'Restaurant';
@@ -228,12 +244,16 @@ class CarouselActionHandler {
     if (targetResto.isNotEmpty) {
       final resolved = await _resolveRestaurantInfo(targetResto);
       if (!context.mounted) return;
+      if (resolved['visible'] != true) {
+        UiFeedback.showWarning(context, 'Ce restaurant n\'est actuellement plus disponible.');
+        return;
+      }
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => RestoScreen(
-            restaurantName: resolved['name'] ?? targetResto,
-            restaurantId: resolved['id'] ?? targetResto,
+            restaurantName: (resolved['name'] ?? targetResto).toString(),
+            restaurantId: (resolved['id'] ?? targetResto).toString(),
           ),
         ),
       );
