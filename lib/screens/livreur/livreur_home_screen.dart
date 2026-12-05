@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
+import '../../services/notification_service.dart';
 import 'views/livreur_dashboard_view.dart';
 import 'views/livreur_history_view.dart';
 import 'views/livreur_profile_view.dart';
@@ -14,6 +15,12 @@ class LivreurHomeScreen extends StatefulWidget {
 
 class _LivreurHomeScreenState extends State<LivreurHomeScreen> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    NotificationService.instance.initialize();
+  }
 
   final List<Widget> _pages = [
     const LivreurDashboardView(),

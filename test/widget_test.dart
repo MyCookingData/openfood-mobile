@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openfood_models/openfood_models.dart';
 import 'package:openfood_mobile/providers/cart_provider.dart';
 import 'package:openfood_mobile/services/auth_service.dart';
+import 'package:openfood_mobile/services/notification_service.dart';
+import 'package:openfood_mobile/services/order_notification_service.dart';
 import 'package:openfood_mobile/utils/carousel_action_handler.dart';
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1556,6 +1558,49 @@ void main() {
       expect(roundTrip.matchesEmail('autre@openfood.fr'), isFalse);
       expect(roundTrip.matchesEmail(null), isFalse);
       expect(roundTrip.matchesEmail('   '), isFalse);
+    });
+
+    test('OrderNotificationService & NotificationService configuration constants and payloads', () {
+      expect(OrderNotificationService.endpoint, 'https://openfood.fr/api/send_order_notification.php');
+      expect(NotificationService.androidChannelId, 'openfood_channel');
+      expect(NotificationService.navigatorKey, isA<GlobalKey<NavigatorState>>());
+
+      final createdPayload = OrderNotificationService.buildNotificationPayload(
+        orderId: 'ord_abc_123',
+        event: 'order_created',
+        status: 0,
+      );
+      expect(createdPayload, {
+        'orderId': 'ord_abc_123',
+        'event': 'order_created',
+        'status': 0,
+      });
+
+      final prepPayload = OrderNotificationService.buildNotificationPayload(
+        orderId: 'ord_abc_123',
+        event: 'status_changed',
+        status: 1,
+        prepTimeMinutes: 20,
+      );
+      expect(prepPayload, {
+        'orderId': 'ord_abc_123',
+        'event': 'status_changed',
+        'status': 1,
+        'prepTimeMinutes': 20,
+      });
+
+      final driverPayload = OrderNotificationService.buildNotificationPayload(
+        orderId: 'ord_abc_123',
+        event: 'driver_assigned',
+        status: 2,
+        driverName: '  Marc  ',
+      );
+      expect(driverPayload, {
+        'orderId': 'ord_abc_123',
+        'event': 'driver_assigned',
+        'status': 2,
+        'driverName': 'Marc',
+      });
     });
   });
 }

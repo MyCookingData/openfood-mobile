@@ -6,6 +6,7 @@ import 'package:openfood_models/openfood_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/cart_provider.dart';
 import 'order_email_service.dart';
+import 'order_notification_service.dart';
 import 'order_transfer_service.dart';
 import 'stripe_backend_service.dart';
 import '../utils/restaurant_helper.dart';
@@ -150,6 +151,7 @@ class OrderService {
       debugPrint("🛒 Commande enregistrée avec succès dans Firestore.");
       if (createdOrderId != null) {
         unawaited(OrderEmailService.notifyOrderCreated(createdOrderId!));
+        unawaited(OrderNotificationService.notifyOrderCreated(createdOrderId!));
       }
       return createdOrderId;
     } catch (e) {
@@ -229,6 +231,11 @@ class OrderService {
         data['prepTimeMinutes'] = prepTimeMinutes;
       }
       await _firestore.collection('orders').doc(orderId).update(data);
+      unawaited(OrderNotificationService.notifyStatusChanged(
+        orderId: orderId,
+        status: newStatus,
+        prepTimeMinutes: prepTimeMinutes,
+      ));
       if (newStatus == 3) {
         unawaited(OrderEmailService.notifyOrderDelivered(orderId));
         unawaited(OrderTransferService.triggerDriverTransfer(orderId));
@@ -276,6 +283,7 @@ class OrderService {
       await _firestore.collection('orders').doc(orderId).update({
         'pickedUpAt': Timestamp.now(),
       });
+      unawaited(OrderNotificationService.notifyOrderPickedUp(orderId: orderId));
     } catch (e) {
       debugPrint("❌ Erreur markOrderPickedUp: $e");
       throw Exception("Impossible de confirmer la récupération de la commande.");
@@ -292,6 +300,7 @@ class OrderService {
         'driverPayout': payout,
       });
       unawaited(OrderEmailService.notifyOrderDelivered(order.id));
+      unawaited(OrderNotificationService.notifyStatusChanged(orderId: order.id, status: 3));
       unawaited(OrderTransferService.triggerDriverTransfer(order.id));
       debugPrint("✅ Livraison validée (status 3) pour commande ${order.id}");
     } catch (e) {
@@ -339,6 +348,10 @@ class OrderService {
         'driverName': driverName,
         'driverPhone': driverPhone,
       });
+      unawaited(OrderNotificationService.notifyDriverAssigned(
+        orderId: orderId,
+        driverName: driverName,
+      ));
       debugPrint("✅ Course acceptée par le livreur : $driverName ($driverPhone)");
     } catch (e) {
       debugPrint("❌ Erreur acceptation de course: $e");

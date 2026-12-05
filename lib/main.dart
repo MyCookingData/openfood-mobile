@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth;
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'core/theme.dart';
 import 'main_wrapper.dart';
 import 'screens/livreur/livreur_home_screen.dart';
 import 'services/auth_service.dart';
+import 'services/notification_service.dart';
 
 import 'firebase_options.dart';
 import 'package:provider/provider.dart';
@@ -28,6 +31,9 @@ void main() async {
       options: DefaultFirebaseOptions.currentPlatform,
     );
     isFirebaseInitialized = true; // Succès
+    if (!kIsWeb) {
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    }
 
     // Migration silencieuse des tags Firestore en arrière-plan désactivée pour la perf
     // DatabaseService.runTagMigration().catchError((e) => debugPrint("Erreur migration tags: $e"));
@@ -68,6 +74,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: NotificationService.navigatorKey,
       title: 'Openfood Caraîbe',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
