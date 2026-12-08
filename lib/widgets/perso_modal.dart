@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -14,6 +15,7 @@ class PersoModal extends StatefulWidget {
   final List<Color>? gradient;
   final bool? isRestaurantOpen;
   final String? closedStatusMessage;
+  final List<MenuTypeModel>? restaurantMenuTypes;
 
   const PersoModal({
     super.key,
@@ -22,6 +24,7 @@ class PersoModal extends StatefulWidget {
     this.gradient,
     this.isRestaurantOpen,
     this.closedStatusMessage,
+    this.restaurantMenuTypes,
   });
 
   static void show(
@@ -31,6 +34,7 @@ class PersoModal extends StatefulWidget {
     List<Color>? gradient,
     bool? isRestaurantOpen,
     String? closedStatusMessage,
+    List<MenuTypeModel>? restaurantMenuTypes,
   }) {
     showModalBottomSheet(
       context: context,
@@ -42,6 +46,7 @@ class PersoModal extends StatefulWidget {
         gradient: gradient,
         isRestaurantOpen: isRestaurantOpen,
         closedStatusMessage: closedStatusMessage,
+        restaurantMenuTypes: restaurantMenuTypes,
       ),
     );
   }
@@ -50,9 +55,22 @@ class PersoModal extends StatefulWidget {
   State<PersoModal> createState() => _PersoModalState();
 }
 
+class _MenuOptionChoice {
+  final MenuTypeModel menuType;
+  final ProductMenuOptionConfig config;
+
+  const _MenuOptionChoice({
+    required this.menuType,
+    required this.config,
+  });
+}
+
 class _PersoModalState extends State<PersoModal> {
   int _qty = 1;
   final Map<int, List<int>> _selections = {};
+  final Map<int, List<int>> _menuContentSelections = {};
+  String? _selectedMenuTypeId;
+  List<MenuTypeModel> _menuTypes = const [];
   bool _hasAttemptedSubmit = false;
   final ScrollController _scrollController = ScrollController();
   late bool _isRestaurantOpen;
@@ -77,6 +95,12 @@ class _PersoModalState extends State<PersoModal> {
       _checkingOpenStatus = true;
       _loadRestaurantOpenStatus();
     }
+    if (widget.restaurantMenuTypes != null) {
+      _menuTypes = widget.restaurantMenuTypes!;
+    } else if (widget.product.menuConfigs.any((c) => c.enabled) &&
+        widget.product.restaurantId.trim().isNotEmpty) {
+      _loadRestaurantMenuTypes();
+    }
     // Initialize selections for each modifier group
     for (int i = 0; i < widget.product.modifierGroups.length; i++) {
       _selections[i] = [];
@@ -89,6 +113,60 @@ class _PersoModalState extends State<PersoModal> {
         }
       }
     }
+  }
+
+  Future<void> _loadRestaurantMenuTypes() async {
+    try {
+      final cleanId = widget.product.restaurantId.split(' · ').first.trim();
+      final doc = await FirebaseFirestore.instance.collection('restaurants').doc(cleanId).get();
+      if (!mounted || !doc.exists || doc.data() == null) return;
+      final resto = RestaurantModel.fromJson({...doc.data()!, 'id': doc.id});
+      if (resto.menuTypes.isNotEmpty) {
+        setState(() => _menuTypes = resto.menuTypes);
+      }
+    } catch (_) {}
+  }
+
+  List<_MenuOptionChoice> get _availableMenuChoices {
+    final List<_MenuOptionChoice> choices = [];
+    for (final cfg in widget.product.menuConfigs) {
+      if (!cfg.enabled) continue;
+      for (final mt in _menuTypes) {
+        if (mt.isActive && mt.id == cfg.menuTypeId) {
+          choices.add(_MenuOptionChoice(menuType: mt, config: cfg));
+          break;
+        }
+      }
+    }
+    return choices;
+  }
+
+  _MenuOptionChoice? get _selectedMenuChoice {
+    if (_selectedMenuTypeId == null) return null;
+    for (final c in _availableMenuChoices) {
+      if (c.menuType.id == _selectedMenuTypeId) return c;
+    }
+    return null;
+  }
+
+  void _selectMenuFormula(String? menuTypeId) {
+    setState(() {
+      _selectedMenuTypeId = menuTypeId;
+      _menuContentSelections.clear();
+      final selected = _selectedMenuChoice;
+      if (selected != null) {
+        for (int i = 0; i < selected.menuType.contentGroups.length; i++) {
+          _menuContentSelections[i] = [];
+          final group = selected.menuType.contentGroups[i];
+          if (group.minSelections > 0 && group.options.isNotEmpty) {
+            final idx = group.options.indexWhere((opt) => opt.isAvailable);
+            if (idx != -1) {
+              _menuContentSelections[i]!.add(idx);
+            }
+          }
+        }
+      }
+    });
   }
 
   Future<void> _loadRestaurantOpenStatus() async {
@@ -104,6 +182,32 @@ class _PersoModalState extends State<PersoModal> {
     });
   }
 
+  double get _selectedMenuDeltaHT {
+    final choice = _selectedMenuChoice;
+    if (choice == null) return 0.0;
+    return choice.menuType.computeMenuDeltaHT(
+      basePriceHT: widget.product.priceHT,
+      vatRate: widget.product.vatRate,
+      customMenuPriceTTC: choice.config.customMenuPriceTTC,
+    );
+  }
+
+  double get _menuContentExtrasHT {
+    final choice = _selectedMenuChoice;
+    if (choice == null) return 0.0;
+    double total = 0.0;
+    for (int i = 0; i < choice.menuType.contentGroups.length; i++) {
+      final group = choice.menuType.contentGroups[i];
+      final sel = _menuContentSelections[i] ?? const <int>[];
+      for (final idx in sel) {
+        if (idx >= 0 && idx < group.options.length) {
+          total += group.options[idx].extraPrice;
+        }
+      }
+    }
+    return total;
+  }
+
   double get _totalExtrasHT {
     double t = 0;
     for (int i = 0; i < widget.product.modifierGroups.length; i++) {
@@ -116,10 +220,19 @@ class _PersoModalState extends State<PersoModal> {
     return t;
   }
 
-  double get _finalTotalHT => (widget.product.priceHT + _totalExtrasHT) * _qty;
+  double get _finalTotalHT =>
+      (widget.product.priceHT + _selectedMenuDeltaHT + _menuContentExtrasHT + _totalExtrasHT) * _qty;
   double get _finalTotalTTC => _finalTotalHT * (1 + widget.product.vatRate / 100);
 
   bool _isSelectionValid() {
+    final selectedMenu = _selectedMenuChoice;
+    if (selectedMenu != null) {
+      for (int i = 0; i < selectedMenu.menuType.contentGroups.length; i++) {
+        final group = selectedMenu.menuType.contentGroups[i];
+        final selLen = (_menuContentSelections[i] ?? const <int>[]).length;
+        if (selLen < group.minSelections) return false;
+      }
+    }
     for (int i = 0; i < widget.product.modifierGroups.length; i++) {
       final group = widget.product.modifierGroups[i];
       if (_selections[i]!.length < group.minSelections) {
@@ -151,7 +264,6 @@ class _PersoModalState extends State<PersoModal> {
       for (int i = 0; i < widget.product.modifierGroups.length; i++) {
         final group = widget.product.modifierGroups[i];
         if (_selections[i]!.length < group.minSelections) {
-          // Estimation de la position (150 header + ~100 par section)
           _scrollController.animateTo(
             150.0 + (i * 150.0),
             duration: const Duration(milliseconds: 300),
@@ -164,6 +276,30 @@ class _PersoModalState extends State<PersoModal> {
     }
 
     List<Map<String, dynamic>> resOptions = [];
+    final selectedMenu = _selectedMenuChoice;
+    if (selectedMenu != null) {
+      resOptions.add({
+        "name": "Formule ${selectedMenu.menuType.name}",
+        "priceHT": _selectedMenuDeltaHT,
+        "groupId": "menu_${selectedMenu.menuType.id}",
+        "groupName": "Formule Menu",
+      });
+      for (int i = 0; i < selectedMenu.menuType.contentGroups.length; i++) {
+        final group = selectedMenu.menuType.contentGroups[i];
+        for (final idx in (_menuContentSelections[i] ?? const <int>[])) {
+          if (idx >= 0 && idx < group.options.length) {
+            final opt = group.options[idx];
+            resOptions.add({
+              "name": opt.name,
+              "priceHT": opt.extraPrice,
+              "groupId": group.id,
+              "groupName": "${selectedMenu.menuType.name} • ${group.name}",
+            });
+          }
+        }
+      }
+    }
+
     for (int i = 0; i < widget.product.modifierGroups.length; i++) {
       final group = widget.product.modifierGroups[i];
       for (var idx in _selections[i]!) {
@@ -177,19 +313,21 @@ class _PersoModalState extends State<PersoModal> {
       }
     }
 
-    // Build unique ID based on options to avoid merging different variants
-    String optSignature = "";
+    // Build unique ID based on menu + options to avoid merging different variants
+    String optSignature = selectedMenu != null ? "_menu_${selectedMenu.menuType.id}" : "";
     if (resOptions.isNotEmpty) {
       final sortedOpts = resOptions.map((e) => e['name'].toString()).toList()..sort();
-      optSignature = "_${sortedOpts.join('_').replaceAll(' ', '_')}";
+      optSignature = "${optSignature}_${sortedOpts.join('_').replaceAll(' ', '_')}";
     }
 
     CartHandler.addItem(
       context,
       CartItem(
         id: "${widget.product.id}$optSignature",
-        name: widget.product.name,
-        priceHT: widget.product.priceHT + _totalExtrasHT,
+        name: selectedMenu != null
+            ? "${widget.product.name} (${selectedMenu.menuType.name})"
+            : widget.product.name,
+        priceHT: widget.product.priceHT + _selectedMenuDeltaHT + _menuContentExtrasHT + _totalExtrasHT,
         vatRate: widget.product.vatRate,
         quantity: _qty,
         category: widget.product.category,
@@ -316,55 +454,24 @@ class _PersoModalState extends State<PersoModal> {
                         style: const TextStyle(color: AppTheme.greenXl, fontSize: 24, fontWeight: FontWeight.w800),
                       ),const SizedBox(height: 18),
                       
+                      // Formules Menu si configurées sur le produit
+                      if (_availableMenuChoices.isNotEmpty) ...[
+                        _buildMenuFormulaSelector(),
+                        const SizedBox(height: 18),
+                      ],
+                      if (_selectedMenuChoice != null &&
+                          _selectedMenuChoice!.menuType.contentGroups.isNotEmpty)
+                        ..._buildModifierGroupSections(
+                          _selectedMenuChoice!.menuType.contentGroups,
+                          _menuContentSelections,
+                        ),
+
                       // Options dynamiques
                       if (widget.product.modifierGroups.isNotEmpty)
-                        ...List.generate(widget.product.modifierGroups.length, (sectionIndex) {
-                          final group = widget.product.modifierGroups[sectionIndex];
-                          final isRequired = group.minSelections > 0;
-                          final isRadio = isRequired && group.maxSelections == 1; 
-                          final isMissing = _hasAttemptedSubmit && _selections[sectionIndex]!.length < group.minSelections;
-                          
-                          Widget sectionContent = Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(group.name, style: AppTheme.titleStyle.copyWith(fontSize: 15)),
-                              const SizedBox(height: 2),
-                              Text(isRequired 
-                                ? (group.maxSelections == 1 ? "Obligatoire • 1 seul choix" : "Obligatoire • 1 minimum, jusqu'à ${group.maxSelections}")
-                                : "Optionnel • Jusqu'à ${group.maxSelections}", 
-                                style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
-                              const SizedBox(height: 10),
-                              
-                              ...List.generate(group.options.length, (choiceIndex) {
-                                final opt = group.options[choiceIndex];
-                                
-                                if (!opt.isAvailable) {
-                                  return _buildUnavailableOption(opt.name, opt.extraPrice);
-                                }
-                                if (isRadio) {
-                                  return _buildRadioOption(opt.name, sectionIndex, choiceIndex, opt.extraPrice);
-                                } else {
-                                  return _buildCheckOption(opt.name, sectionIndex, choiceIndex, opt.extraPrice, group.maxSelections);
-                                }
-                              }),
-                              const SizedBox(height: 18),
-                            ],
-                          );
-
-                          if (isMissing) {
-                            return Container(
-                              padding: const EdgeInsets.all(12),
-                              margin: const EdgeInsets.only(bottom: 16),
-                              decoration: BoxDecoration(
-                                color: AppTheme.redL.withValues(alpha: 0.1),
-                                border: Border.all(color: AppTheme.redL, width: 1.5),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: sectionContent,
-                            ).animate().shakeX(hz: 4, amount: 4);
-                          }
-                          return sectionContent;
-                        }),
+                        ..._buildModifierGroupSections(
+                          widget.product.modifierGroups,
+                          _selections,
+                        ),
                       
                       const SizedBox(height: 6),
                       // Quantity
@@ -493,12 +600,181 @@ class _PersoModalState extends State<PersoModal> {
     );
   }
 
-  Widget _buildRadioOption(String label, int sectionIndex, int choiceIndex, double price) {
-    bool isSel = _selections[sectionIndex]!.contains(choiceIndex);
+  List<Widget> _buildModifierGroupSections(
+    List<ProductModifierGroup> groups,
+    Map<int, List<int>> selectionMap,
+  ) {
+    return List.generate(groups.length, (sectionIndex) {
+      final group = groups[sectionIndex];
+      final selList = selectionMap[sectionIndex] ?? const <int>[];
+      final isRequired = group.minSelections > 0;
+      final isRadio = isRequired && group.maxSelections == 1;
+      final isMissing = _hasAttemptedSubmit && selList.length < group.minSelections;
+
+      Widget sectionContent = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(group.name, style: AppTheme.titleStyle.copyWith(fontSize: 15)),
+          const SizedBox(height: 2),
+          Text(
+            isRequired
+                ? (group.maxSelections == 1
+                    ? "Obligatoire • 1 seul choix"
+                    : "Obligatoire • 1 minimum, jusqu'à ${group.maxSelections}")
+                : "Optionnel • Jusqu'à ${group.maxSelections}",
+            style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+          ),
+          const SizedBox(height: 10),
+          ...List.generate(group.options.length, (choiceIndex) {
+            final opt = group.options[choiceIndex];
+            if (!opt.isAvailable) {
+              return _buildUnavailableOption(opt.name, opt.extraPrice);
+            }
+            if (isRadio) {
+              return _buildRadioOption(
+                opt.name,
+                sectionIndex,
+                choiceIndex,
+                opt.extraPrice,
+                selectionMap: selectionMap,
+              );
+            }
+            return _buildCheckOption(
+              opt.name,
+              sectionIndex,
+              choiceIndex,
+              opt.extraPrice,
+              group.maxSelections,
+              selectionMap: selectionMap,
+            );
+          }),
+          const SizedBox(height: 18),
+        ],
+      );
+
+      if (isMissing) {
+        return Container(
+          padding: const EdgeInsets.all(12),
+          margin: const EdgeInsets.only(bottom: 16),
+          decoration: BoxDecoration(
+            color: AppTheme.redL.withValues(alpha: 0.1),
+            border: Border.all(color: AppTheme.redL, width: 1.5),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: sectionContent,
+        ).animate().shakeX(hz: 4, amount: 4);
+      }
+      return sectionContent;
+    });
+  }
+
+  Widget _buildMenuFormulaSelector() {
+    final double baseTTC = MenuTypeModel.round2(
+      widget.product.priceHT * (1 + widget.product.vatRate / 100),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Choisissez votre formule', style: AppTheme.titleStyle.copyWith(fontSize: 15)),
+        const SizedBox(height: 2),
+        const Text('Seul ou en menu complet', style: TextStyle(color: AppTheme.muted, fontSize: 11)),
+        const SizedBox(height: 10),
+        _buildFormulaCard(
+          selected: _selectedMenuTypeId == null,
+          title: 'Seul (à la carte)',
+          subtitle: 'Produit uniquement',
+          trailingText: '${baseTTC.toStringAsFixed(2).replaceAll('.', ',')} €',
+          onTap: () => _selectMenuFormula(null),
+        ),
+        ..._availableMenuChoices.map((choice) {
+          final menuTTC = choice.menuType.computeMenuPriceTTC(
+            baseTTC,
+            customMenuPriceTTC: choice.config.customMenuPriceTTC,
+          );
+          final diffTTC = MenuTypeModel.round2(menuTTC - baseTTC);
+          final trailing = diffTTC > 0
+              ? '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} € (+${diffTTC.toStringAsFixed(2).replaceAll('.', ',')} €)'
+              : '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €';
+          final desc = choice.menuType.description.isNotEmpty
+              ? choice.menuType.description
+              : choice.menuType.contentGroups.map((g) => g.name).join(' + ');
+          return _buildFormulaCard(
+            selected: _selectedMenuTypeId == choice.menuType.id,
+            title: choice.menuType.name,
+            subtitle: desc.isNotEmpty ? desc : 'Formule menu',
+            trailingText: trailing,
+            onTap: () => _selectMenuFormula(choice.menuType.id),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _buildFormulaCard({
+    required bool selected,
+    required String title,
+    required String subtitle,
+    required String trailingText,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF1E8B3A).withValues(alpha: 0.14) : AppTheme.surface2,
+          border: Border.all(color: selected ? AppTheme.greenXl : AppTheme.border, width: 1.5),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? AppTheme.greenXl : AppTheme.muted, width: 2),
+              ),
+              padding: const EdgeInsets.all(2),
+              child: selected
+                  ? Container(decoration: const BoxDecoration(color: AppTheme.greenXl, shape: BoxShape.circle))
+                  : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  Text(subtitle, style: const TextStyle(color: AppTheme.muted, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              trailingText,
+              style: const TextStyle(color: AppTheme.greenXl, fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRadioOption(
+    String label,
+    int sectionIndex,
+    int choiceIndex,
+    double price, {
+    Map<int, List<int>>? selectionMap,
+  }) {
+    final targetMap = selectionMap ?? _selections;
+    bool isSel = (targetMap[sectionIndex] ?? const <int>[]).contains(choiceIndex);
     return GestureDetector(
       onTap: () {
         setState(() {
-          _selections[sectionIndex] = [choiceIndex];
+          targetMap[sectionIndex] = [choiceIndex];
         });
       },
       child: Container(
@@ -538,16 +814,25 @@ class _PersoModalState extends State<PersoModal> {
     );
   }
 
-  Widget _buildCheckOption(String label, int sectionIndex, int choiceIndex, double price, int maxChoice) {
-    bool isSel = _selections[sectionIndex]!.contains(choiceIndex);
+  Widget _buildCheckOption(
+    String label,
+    int sectionIndex,
+    int choiceIndex,
+    double price,
+    int maxChoice, {
+    Map<int, List<int>>? selectionMap,
+  }) {
+    final targetMap = selectionMap ?? _selections;
+    final currentList = targetMap.putIfAbsent(sectionIndex, () => []);
+    bool isSel = currentList.contains(choiceIndex);
     return GestureDetector(
       onTap: () {
         setState(() {
           if (isSel) {
-            _selections[sectionIndex]!.remove(choiceIndex);
+            currentList.remove(choiceIndex);
           } else {
-            if (_selections[sectionIndex]!.length < maxChoice) {
-              _selections[sectionIndex]!.add(choiceIndex);
+            if (currentList.length < maxChoice) {
+              currentList.add(choiceIndex);
             }
           }
         });

@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
+import '../../services/app_version_service.dart';
 import '../../services/notification_service.dart';
 import 'views/livreur_dashboard_view.dart';
 import 'views/livreur_history_view.dart';
@@ -15,11 +20,49 @@ class LivreurHomeScreen extends StatefulWidget {
 
 class _LivreurHomeScreenState extends State<LivreurHomeScreen> {
   int _currentIndex = 0;
+  StreamSubscription<DocumentSnapshot>? _forceSignOutSub;
+  final DateTime _mountedAt = DateTime.now();
 
   @override
   void initState() {
     super.initState();
     NotificationService.instance.initialize();
+    _syncAppVersionAndListenSignOut();
+  }
+
+  @override
+  void dispose() {
+    _forceSignOutSub?.cancel();
+    super.dispose();
+  }
+
+  void _syncAppVersionAndListenSignOut() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final ref = FirebaseFirestore.instance.collection('users').doc(user.uid);
+    ref.set(
+      {
+        'appVersion': AppVersionService.currentVersion,
+        'appBuildNumber': AppVersionService.currentBuildNumber,
+        'appPlatform': defaultTargetPlatform.name,
+        'lastSeenAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+    _forceSignOutSub = ref.snapshots().listen((snap) async {
+      if (!mounted || !snap.exists || snap.data() == null) return;
+      final forceSignOutRaw = snap.data()!['forceSignOutAt'];
+      if (forceSignOutRaw is Timestamp) {
+        final ts = forceSignOutRaw.toDate();
+        if (ts.isAfter(_mountedAt.subtract(const Duration(seconds: 5)))) {
+          _forceSignOutSub?.cancel();
+          try {
+            await ref.set({'isOnline': false, 'offlineAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
+          } catch (_) {}
+          await FirebaseAuth.instance.signOut();
+        }
+      }
+    });
   }
 
   final List<Widget> _pages = [

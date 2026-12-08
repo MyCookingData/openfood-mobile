@@ -1,20 +1,20 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/theme.dart';
-import 'package:provider/provider.dart';
-import '../../../core/theme.dart';
 import '../../../utils/string_extensions.dart';
 import 'package:openfood_models/openfood_models.dart';
+import '../../../services/app_version_service.dart';
 import '../../../services/order_service.dart';
-import '../../../widgets/order_card.dart';
 import '../../../services/auth_service.dart';
 import '../../../utils/maps_launcher.dart';
 import '../../../utils/ui_feedback.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:audioplayers/audioplayers.dart';
-import 'dart:math' as math;
 
 class LivreurDashboardView extends StatefulWidget {
   const LivreurDashboardView({super.key});
@@ -31,11 +31,161 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
   int _lastAvailableCount = 0;
   String? _lastActiveOrderId;
   final AudioPlayer _audioPlayer = AudioPlayer();
+  StreamSubscription<DocumentSnapshot>? _driverDocSub;
+  Timer? _heartbeatTimer;
+  DateTime? _onlineSinceLocal;
 
   @override
   void initState() {
     super.initState();
     _loadRestaurants();
+    _listenToDriverOnlineState();
+  }
+
+  @override
+  void dispose() {
+    _driverDocSub?.cancel();
+    _heartbeatTimer?.cancel();
+    _audioPlayer.dispose();
+    super.dispose();
+  }
+
+  void _listenToDriverOnlineState() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    _driverDocSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .snapshots()
+        .listen((snap) {
+      if (!mounted || !snap.exists || snap.data() == null) return;
+      final data = snap.data()!;
+      final remoteOnline = data['isOnline'] == true;
+      final rawSince = data['onlineSince'];
+      final DateTime? remoteSince = rawSince is Timestamp ? rawSince.toDate() : null;
+
+      if (remoteOnline && !_isOnline) {
+        setState(() {
+          _isOnline = true;
+          _onlineSinceLocal = remoteSince ?? DateTime.now();
+        });
+        _startHeartbeat();
+      } else if (!remoteOnline && _isOnline) {
+        _stopHeartbeat();
+        setState(() {
+          _isOnline = false;
+          _onlineSinceLocal = null;
+        });
+        final reason = (data['disconnectReason'] ?? '').toString().trim();
+        UiFeedback.showWarning(
+          context,
+          reason.isNotEmpty
+              ? 'Passé hors ligne par l’admin : $reason'
+              : 'Vous avez été passé hors ligne par l’administration.',
+        );
+      } else if (remoteSince != null) {
+        _onlineSinceLocal = remoteSince;
+      }
+    });
+  }
+
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _sendDriverHeartbeat();
+    });
+  }
+
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  Future<void> _sendDriverHeartbeat() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty || !_isOnline) return;
+    try {
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.medium,
+          timeLimit: const Duration(seconds: 4),
+        );
+      } catch (_) {}
+      if (pos != null) {
+        _currentPosition = pos;
+      }
+      await FirebaseFirestore.instance.collection('users').doc(uid).set(
+        {
+          'lastSeenAt': FieldValue.serverTimestamp(),
+          if (pos != null) 'lastLat': pos.latitude,
+          if (pos != null) 'lastLng': pos.longitude,
+          'appVersion': AppVersionService.currentVersion,
+          'appBuildNumber': AppVersionService.currentBuildNumber,
+          'appPlatform': defaultTargetPlatform.name,
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _persistOnlineState(bool online, {Position? pos, String endedBy = 'driver'}) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final userRef = FirebaseFirestore.instance.collection('users').doc(uid);
+      if (online) {
+        await userRef.set(
+          {
+            'isOnline': true,
+            'onlineSince': FieldValue.serverTimestamp(),
+            'lastSeenAt': FieldValue.serverTimestamp(),
+            if (pos != null) 'lastLat': pos.latitude,
+            if (pos != null) 'lastLng': pos.longitude,
+            'appVersion': AppVersionService.currentVersion,
+            'appBuildNumber': AppVersionService.currentBuildNumber,
+            'appPlatform': defaultTargetPlatform.name,
+          },
+          SetOptions(merge: true),
+        );
+      } else {
+        final now = DateTime.now();
+        final started = _onlineSinceLocal;
+        final List<Map<String, dynamic>> sessions = [];
+        try {
+          final existingDoc = await userRef.get();
+          final rawList = existingDoc.data()?['recentSessions'];
+          if (rawList is List) {
+            for (final item in rawList) {
+              if (item is Map) sessions.add(Map<String, dynamic>.from(item));
+            }
+          }
+        } catch (_) {}
+        if (started != null) {
+          final durationMin = now.difference(started).inMinutes.clamp(0, 1440);
+          sessions.add({
+            'startedAt': Timestamp.fromDate(started),
+            'endedAt': Timestamp.fromDate(now),
+            'durationMinutes': durationMin,
+            'endedBy': endedBy,
+          });
+          if (sessions.length > 20) {
+            sessions.removeRange(0, sessions.length - 20);
+          }
+        }
+        await userRef.set(
+          {
+            'isOnline': false,
+            'offlineAt': FieldValue.serverTimestamp(),
+            'lastSeenAt': FieldValue.serverTimestamp(),
+            if (sessions.isNotEmpty) 'recentSessions': sessions,
+          },
+          SetOptions(merge: true),
+        );
+      }
+    } catch (e) {
+      debugPrint('Erreur mise à jour statut en ligne livreur: $e');
+    }
   }
 
   Future<void> _loadRestaurants() async {
@@ -53,7 +203,14 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
 
   Future<void> _toggleOnline() async {
     if (_isOnline) {
-      setState(() => _isOnline = false);
+      _stopHeartbeat();
+      await _persistOnlineState(false);
+      if (mounted) {
+        setState(() {
+          _isOnline = false;
+          _onlineSinceLocal = null;
+        });
+      }
       return;
     }
     
@@ -88,7 +245,10 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
       setState(() {
         _currentPosition = position;
         _isOnline = true;
+        _onlineSinceLocal = DateTime.now();
       });
+      _startHeartbeat();
+      await _persistOnlineState(true, pos: position);
     } catch (e) {
       // Fallback
       Position? position = await Geolocator.getLastKnownPosition();
@@ -96,7 +256,10 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
         setState(() {
           _currentPosition = position;
           _isOnline = true;
+          _onlineSinceLocal = DateTime.now();
         });
+        _startHeartbeat();
+        await _persistOnlineState(true, pos: position);
       } else {
         if (mounted) UiFeedback.showError(context, 'Impossible d\'obtenir la position GPS.');
       }
@@ -203,7 +366,11 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
         actions: [
           IconButton(
             icon: const Icon(Icons.logout, color: AppTheme.muted),
-            onPressed: () => AuthService().signOut(),
+            onPressed: () async {
+              _stopHeartbeat();
+              await _persistOnlineState(false);
+              await AuthService().signOut();
+            },
           )
         ],
       ),

@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:openfood_models/openfood_models.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../core/theme.dart';
 import '../firebase_options.dart';
 import '../screens/order_detail_screen.dart';
 
@@ -40,6 +42,7 @@ class NotificationService {
 
   bool _isInitialized = false;
   bool _initialMessageHandled = false;
+  bool _updateDialogOpen = false;
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<String>? _tokenRefreshSubscription;
   StreamSubscription<RemoteMessage>? _foregroundSubscription;
@@ -135,9 +138,19 @@ class NotificationService {
 
   void _handleForegroundMessage(RemoteMessage message) {
     debugPrint('Notification reçue en premier plan: ${message.messageId}');
+    final eventType = message.data['eventType']?.toString().trim() ?? '';
     final title = message.notification?.title ?? message.data['title']?.toString();
     final body = message.notification?.body ?? message.data['body']?.toString();
     final orderId = message.data['orderId']?.toString();
+
+    if (eventType == 'app_update') {
+      _showAppUpdatePrompt(
+        title: title ?? 'Mise à jour OpenFood disponible',
+        body: body ?? 'Une nouvelle version de l’application est disponible.',
+        data: message.data,
+      );
+      return;
+    }
 
     // Sur iOS, setForegroundNotificationPresentationOptions affiche déjà les notifications contenant `notification`.
     // On affiche la notification locale sur Android, ou si c'est un message purement `data`.
@@ -172,9 +185,72 @@ class NotificationService {
   }
 
   void _handleNotificationNavigation(Map<String, dynamic> data) {
+    final eventType = data['eventType']?.toString().trim() ?? '';
+    if (eventType == 'app_update') {
+      _showAppUpdatePrompt(
+        title: 'Mise à jour OpenFood disponible',
+        body: 'Une nouvelle version de l’application est prête à être installée.',
+        data: data,
+      );
+      return;
+    }
     final orderId = data['orderId']?.toString().trim() ?? '';
     if (orderId.isEmpty) return;
     unawaited(openOrderFromNotification(orderId));
+  }
+
+  Future<void> _showAppUpdatePrompt({
+    required String title,
+    required String body,
+    required Map<String, dynamic> data,
+  }) async {
+    if (_updateDialogOpen) return;
+    for (int attempt = 0; attempt < 5; attempt++) {
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        _updateDialogOpen = true;
+        final String storeUrl = defaultTargetPlatform == TargetPlatform.iOS
+            ? (data['appStoreUrl']?.toString().trim().isNotEmpty == true
+                ? data['appStoreUrl'].toString().trim()
+                : 'https://apps.apple.com/app/openfood/id6737152431')
+            : (data['playStoreUrl']?.toString().trim().isNotEmpty == true
+                ? data['playStoreUrl'].toString().trim()
+                : 'https://play.google.com/store/apps/details?id=openfood.app');
+
+        try {
+          await showDialog<void>(
+            context: ctx,
+            builder: (dialogCtx) => AlertDialog(
+              backgroundColor: AppTheme.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              title: Text(title, style: const TextStyle(color: AppTheme.cream, fontWeight: FontWeight.bold)),
+              content: Text(body, style: const TextStyle(color: AppTheme.muted, height: 1.4)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('Plus tard', style: TextStyle(color: AppTheme.muted2)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.green, foregroundColor: Colors.white),
+                  onPressed: () async {
+                    Navigator.of(dialogCtx).pop();
+                    final uri = Uri.tryParse(storeUrl);
+                    if (uri != null) {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    }
+                  },
+                  child: const Text('Mettre à jour'),
+                ),
+              ],
+            ),
+          );
+        } finally {
+          _updateDialogOpen = false;
+        }
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
   }
 
   Future<void> openOrderFromNotification(String orderId) async {

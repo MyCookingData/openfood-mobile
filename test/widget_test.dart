@@ -1689,5 +1689,85 @@ void main() {
         isFalse,
       );
     });
+
+    test('MenuTypeModel pricing (+EUR, +%), rounding (,49 / ,99), custom manual price and serialization', () {
+      // +3.50 EUR with .99 rounding on 8.50 base -> raw 12.00 -> 11.99
+      final fixedMenu99 = MenuTypeModel(
+        id: 'm_classique',
+        name: 'Menu Classique',
+        pricingMode: MenuPricingModes.fixedAmount,
+        pricingValue: 3.50,
+        roundingMode: MenuRoundingModes.end99,
+        contentGroups: [
+          ProductModifierGroup(
+            id: 'g_boisson',
+            name: 'Boisson',
+            options: [ProductModifierOption(id: 'o_coca', name: 'Coca 33cl')],
+          ),
+        ],
+      );
+      expect(fixedMenu99.computeMenuPriceTTC(8.50), 11.99);
+      // 11.00 + 3.50 = 14.50 -> closest .99 is 14.99 (diff 0.49 vs 13.99 diff 0.51)
+      expect(fixedMenu99.computeMenuPriceTTC(11.00), 14.99);
+
+      // +25% with .49 rounding on 10.00 -> raw 12.50 -> 12.49
+      final pctMenu49 = MenuTypeModel(
+        id: 'm_xl',
+        name: 'Menu XL',
+        pricingMode: MenuPricingModes.percentage,
+        pricingValue: 25.0,
+        roundingMode: MenuRoundingModes.end49,
+      );
+      expect(pctMenu49.computeMenuPriceTTC(10.00), 12.49);
+
+      // .49 or .99 picks closest psychological ending and never drops below basePriceTTC
+      expect(MenuTypeModel.applyRounding(11.20, MenuRoundingModes.end49Or99, minFloor: 10.0), 10.99);
+      expect(MenuTypeModel.applyRounding(11.30, MenuRoundingModes.end49Or99, minFloor: 10.0), 11.49);
+      expect(MenuTypeModel.applyRounding(11.80, MenuRoundingModes.end49Or99, minFloor: 10.0), 11.99);
+      expect(MenuTypeModel.applyRounding(10.10, MenuRoundingModes.end99, minFloor: 10.0), 10.99);
+
+      // Manual custom menu price overrides default calculation and rounding
+      expect(fixedMenu99.computeMenuPriceTTC(11.00, customMenuPriceTTC: 13.50), 13.50);
+
+      // Delta HT yields exact TTC target after VAT
+      final deltaHT = fixedMenu99.computeMenuDeltaHT(
+        basePriceHT: 10.0 / 1.1,
+        vatRate: 10.0,
+        customMenuPriceTTC: 13.50,
+      );
+      final recomputedTTC = MenuTypeModel.round2(((10.0 / 1.1) + deltaHT) * 1.1);
+      expect(recomputedTTC, 13.50);
+
+      // RestaurantModel and ProductModel serialize & deserialize menuTypes / menuConfigs cleanly
+      final resto = RestaurantModel(
+        id: 'r_menu',
+        name: 'Burger House',
+        imageUrl: '',
+        menuTypes: [fixedMenu99, pctMenu49],
+      );
+      final restoRoundTrip = RestaurantModel.fromJson(resto.toJson());
+      expect(restoRoundTrip.menuTypes.length, 2);
+      expect(restoRoundTrip.menuTypes.first.name, 'Menu Classique');
+      expect(restoRoundTrip.menuTypes.first.contentGroups.first.options.first.name, 'Coca 33cl');
+
+      final prod = ProductModel(
+        id: 'p_burger',
+        restaurantId: 'r_menu',
+        category: 'Burgers',
+        name: 'Double Cheese',
+        description: '',
+        image: '',
+        priceHT: 9.0,
+        vatRate: 10.0,
+        menuConfigs: const [
+          ProductMenuOptionConfig(menuTypeId: 'm_classique', enabled: true, customMenuPriceTTC: 12.90),
+          ProductMenuOptionConfig(menuTypeId: 'm_xl', enabled: true),
+        ],
+      );
+      final prodRoundTrip = ProductModel.fromJson(prod.toJson());
+      expect(prodRoundTrip.menuConfigs.length, 2);
+      expect(prodRoundTrip.menuConfigs.first.customMenuPriceTTC, 12.90);
+      expect(prodRoundTrip.menuConfigs.last.customMenuPriceTTC, isNull);
+    });
   });
 }

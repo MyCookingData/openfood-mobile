@@ -528,6 +528,7 @@ class _RestoScreenState extends State<RestoScreen> {
                   Map<String, dynamic>? openingHours;
                   String manualStatus = 'actif';
                   List<String> restaurantCategoryOrder = const [];
+                  List<MenuTypeModel> restaurantMenuTypes = const [];
                   if (rd != null) {
                     if (rd['name'] != null &&
                         rd['name'].toString().trim().isNotEmpty &&
@@ -549,6 +550,12 @@ class _RestoScreenState extends State<RestoScreen> {
                       restaurantCategoryOrder = (rd['categoryOrder'] as List)
                           .map((e) => e?.toString().trim() ?? '')
                           .where((e) => e.isNotEmpty)
+                          .toList();
+                    }
+                    if (rd['menuTypes'] is List) {
+                      restaurantMenuTypes = (rd['menuTypes'] as List)
+                          .whereType<Map>()
+                          .map((e) => MenuTypeModel.fromJson(Map<String, dynamic>.from(e)))
                           .toList();
                     }
                   }
@@ -618,6 +625,7 @@ class _RestoScreenState extends State<RestoScreen> {
                                   emoji: "",
                                   isRestaurantOpen: openStatus.isOpen,
                                   closedStatusMessage: openStatus.nextChangeText,
+                                  restaurantMenuTypes: restaurantMenuTypes,
                                 );
                               });
                             }
@@ -733,6 +741,7 @@ class _RestoScreenState extends State<RestoScreen> {
                               emoji: "",
                               isRestaurantOpen: openStatus.isOpen,
                               closedStatusMessage: openStatus.nextChangeText,
+                              restaurantMenuTypes: restaurantMenuTypes,
                             );
                           },
                           onAdd: () {
@@ -749,6 +758,7 @@ class _RestoScreenState extends State<RestoScreen> {
                               product: product,
                               emoji: "",
                               isRestaurantOpen: true,
+                              restaurantMenuTypes: restaurantMenuTypes,
                             );
                           },
                         );
@@ -800,6 +810,7 @@ class _RestoScreenState extends State<RestoScreen> {
                               emoji: "",
                               isRestaurantOpen: openStatus.isOpen,
                               closedStatusMessage: openStatus.nextChangeText,
+                              restaurantMenuTypes: restaurantMenuTypes,
                             );
                           } : () {},
                           onAdd: product.isAvailable ? () {
@@ -816,6 +827,7 @@ class _RestoScreenState extends State<RestoScreen> {
                               product: product,
                               emoji: "",
                               isRestaurantOpen: true,
+                              restaurantMenuTypes: restaurantMenuTypes,
                             );
                           } : () {},
                         );
