@@ -158,12 +158,16 @@ class NotificationService {
         defaultTargetPlatform == TargetPlatform.android || message.notification == null;
 
     if (shouldShowLocal && title != null && title.isNotEmpty) {
+      final bool isDriverEvent = eventType == 'delivery_reassigned_away' ||
+          eventType == 'delivery_assigned' ||
+          eventType == 'delivery_available' ||
+          eventType == 'force_offline';
       unawaited(
         _showNotification(
           id: message.hashCode,
           title: title,
           body: body ?? '',
-          payload: orderId,
+          payload: isDriverEvent ? null : orderId,
         ),
       );
     }
@@ -192,6 +196,12 @@ class NotificationService {
         body: 'Une nouvelle version de l’application est prête à être installée.',
         data: data,
       );
+      return;
+    }
+    if (eventType == 'delivery_reassigned_away' ||
+        eventType == 'delivery_assigned' ||
+        eventType == 'delivery_available' ||
+        eventType == 'force_offline') {
       return;
     }
     final orderId = data['orderId']?.toString().trim() ?? '';

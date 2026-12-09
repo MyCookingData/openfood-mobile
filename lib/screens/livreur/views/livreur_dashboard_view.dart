@@ -30,6 +30,7 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
   
   int _lastAvailableCount = 0;
   String? _lastActiveOrderId;
+  String? _completingOrderId;
   final AudioPlayer _audioPlayer = AudioPlayer();
   StreamSubscription<DocumentSnapshot>? _driverDocSub;
   Timer? _heartbeatTimer;
@@ -307,7 +308,15 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
         );
       }
     } else if (activeOrder == null) {
+      if (_lastActiveOrderId != null && _lastActiveOrderId != _completingOrderId && mounted) {
+        UiFeedback.showWarning(
+          context,
+          "Votre livraison en cours a été réaffectée ou annulée par l'administration.",
+          duration: const Duration(seconds: 6),
+        );
+      }
       _lastActiveOrderId = null;
+      _completingOrderId = null;
     }
   }
 
@@ -317,6 +326,7 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
   }
 
   void _finishOrder(OrderModel order) {
+    _completingOrderId = order.id;
     OrderService.completeDelivery(order);
   }
 

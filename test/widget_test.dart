@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfood_models/openfood_models.dart';
@@ -1931,6 +1932,203 @@ void main() {
         ),
         isTrue,
       );
+    });
+  });
+
+  group('DeliveryReassignmentHelper Tests', () {
+    OrderModel buildOrder({
+      int status = 2,
+      String? deliveryAddress = '12 Rue Victor Hugo, Fort-de-France',
+      String? driverId,
+      String? driverName,
+      String? driverPhone,
+      DateTime? pickedUpAt,
+      int reassignmentCount = 0,
+      List<Map<String, dynamic>> reassignmentHistory = const [],
+    }) {
+      return OrderModel(
+        id: 'ord_reass_123',
+        userId: 'cust_1',
+        restaurantId: 'resto_1',
+        restaurantName: 'Le Grill',
+        status: status,
+        totalAmount: 28.50,
+        items: const [
+          {'name': 'Colombo', 'quantity': 1, 'price': 15.0},
+        ],
+        createdAt: DateTime(2026, 12, 9, 12, 0),
+        deliveryAddress: deliveryAddress,
+        driverId: driverId,
+        driverName: driverName,
+        driverPhone: driverPhone,
+        pickedUpAt: pickedUpAt,
+        reassignmentCount: reassignmentCount,
+        reassignmentHistory: reassignmentHistory,
+      );
+    }
+
+    test('resolveStage and OrderModel getters handle all delivery states', () {
+      final clickCollect = buildOrder(status: 2, deliveryAddress: 'À emporter');
+      expect(clickCollect.isClickAndCollect, isTrue);
+      expect(
+        DeliveryReassignmentHelper.resolveStage(clickCollect),
+        DeliveryReassignmentStage.notEligible,
+      );
+
+      expect(
+        DeliveryReassignmentHelper.resolveStage(buildOrder(status: 1)),
+        DeliveryReassignmentStage.notEligible,
+      );
+      expect(
+        DeliveryReassignmentHelper.resolveStage(
+          buildOrder(status: 3, driverId: 'drv_1', pickedUpAt: DateTime(2026, 12, 9, 12, 15)),
+        ),
+        DeliveryReassignmentStage.notEligible,
+      );
+      expect(
+        DeliveryReassignmentHelper.resolveStage(buildOrder(status: 2)),
+        DeliveryReassignmentStage.unassignedReady,
+      );
+
+      final assignedBefore = buildOrder(status: 2, driverId: 'drv_1', driverName: 'Marc');
+      expect(assignedBefore.hasAssignedDriver, isTrue);
+      expect(assignedBefore.isPickedUpByDriver, isFalse);
+      expect(
+        DeliveryReassignmentHelper.resolveStage(assignedBefore),
+        DeliveryReassignmentStage.beforePickup,
+      );
+
+      final assignedAfter = buildOrder(
+        status: 2,
+        driverId: 'drv_1',
+        driverName: 'Marc',
+        pickedUpAt: DateTime(2026, 12, 9, 12, 15),
+      );
+      expect(assignedAfter.isPickedUpByDriver, isTrue);
+      expect(
+        DeliveryReassignmentHelper.resolveStage(assignedAfter),
+        DeliveryReassignmentStage.afterPickup,
+      );
+
+      final serialized = assignedAfter.toMap();
+      expect(serialized['pickedUpAt'], isA<Timestamp>());
+    });
+
+    test('buildReassignmentPayload before pickup supports returnToPool and directDriver', () {
+      final order = buildOrder(
+        status: 2,
+        driverId: 'drv_1',
+        driverName: 'Marc',
+        driverPhone: '0696111111',
+      );
+      final ts = DateTime(2026, 12, 9, 12, 10);
+
+      final poolPayload = DeliveryReassignmentHelper.buildReassignmentPayload(
+        order: order,
+        mode: DeliveryReassignmentMode.returnToPool,
+        confirmedAfterPickupWarning: false,
+        adminUid: 'admin_1',
+        adminEmail: 'admin@openfood.fr',
+        reason: 'Livreur bloqué',
+        now: ts,
+      );
+      expect(poolPayload['driverId'], isNull);
+      expect(poolPayload['livreurId'], isNull);
+      expect(poolPayload['driverName'], isNull);
+      expect(poolPayload['driverPhone'], isNull);
+      expect(poolPayload['pickedUpAt'], isNull);
+      expect(poolPayload['reassignmentCount'], 1);
+      expect(poolPayload['lastReassignmentAfterPickup'], isFalse);
+      expect(poolPayload['lastReassignmentReason'], 'Livreur bloqué');
+      final history = poolPayload['reassignmentHistory'] as List<Map<String, dynamic>>;
+      expect(history.length, 1);
+      expect(history.first['mode'], 'pool');
+      expect(history.first['previousDriverId'], 'drv_1');
+      expect(history.first['afterPickup'], isFalse);
+
+      final directPayload = DeliveryReassignmentHelper.buildReassignmentPayload(
+        order: order,
+        mode: DeliveryReassignmentMode.directDriver,
+        confirmedAfterPickupWarning: false,
+        adminUid: 'admin_1',
+        newDriverId: 'drv_2',
+        newDriverName: 'Lucie',
+        newDriverPhone: '0696222222',
+        now: ts,
+      );
+      expect(directPayload['driverId'], 'drv_2');
+      expect(directPayload['livreurId'], 'drv_2');
+      expect(directPayload['driverName'], 'Lucie');
+      expect(directPayload['driverPhone'], '0696222222');
+      expect(directPayload['pickedUpAt'], isNull);
+
+      expect(
+        () => DeliveryReassignmentHelper.buildReassignmentPayload(
+          order: order,
+          mode: DeliveryReassignmentMode.directDriver,
+          confirmedAfterPickupWarning: false,
+          adminUid: 'admin_1',
+          newDriverId: 'drv_1',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('buildReassignmentPayload after pickup enforces warning confirmation and reason', () {
+      final pickupTime = DateTime(2026, 12, 9, 12, 15);
+      final order = buildOrder(
+        status: 2,
+        driverId: 'drv_1',
+        driverName: 'Marc',
+        pickedUpAt: pickupTime,
+        reassignmentCount: 1,
+        reassignmentHistory: const [
+          {'mode': 'pool', 'afterPickup': false},
+        ],
+      );
+
+      expect(
+        () => DeliveryReassignmentHelper.buildReassignmentPayload(
+          order: order,
+          mode: DeliveryReassignmentMode.returnToPool,
+          confirmedAfterPickupWarning: false,
+          adminUid: 'admin_1',
+          reason: 'Panne scooter',
+        ),
+        throwsArgumentError,
+      );
+
+      expect(
+        () => DeliveryReassignmentHelper.buildReassignmentPayload(
+          order: order,
+          mode: DeliveryReassignmentMode.returnToPool,
+          confirmedAfterPickupWarning: true,
+          adminUid: 'admin_1',
+          reason: '   ',
+        ),
+        throwsArgumentError,
+      );
+
+      final payload = DeliveryReassignmentHelper.buildReassignmentPayload(
+        order: order,
+        mode: DeliveryReassignmentMode.directDriver,
+        confirmedAfterPickupWarning: true,
+        adminUid: 'admin_1',
+        reason: 'Panne scooter - reprise colis confirmée',
+        newDriverId: 'drv_3',
+        newDriverName: 'Karim',
+        newDriverPhone: '0696333333',
+      );
+      expect(payload['driverId'], 'drv_3');
+      expect(payload['livreurId'], 'drv_3');
+      expect(payload['pickedUpAt'], isNull);
+      expect(payload['reassignmentCount'], 2);
+      expect(payload['lastReassignmentAfterPickup'], isTrue);
+      final history = payload['reassignmentHistory'] as List<Map<String, dynamic>>;
+      expect(history.length, 2);
+      expect(history.last['afterPickup'], isTrue);
+      expect(history.last['previousPickedUpAt'], isA<Timestamp>());
+      expect(history.last['newDriverId'], 'drv_3');
     });
   });
 }

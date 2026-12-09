@@ -343,10 +343,28 @@ class OrderService {
         driverName = 'Livreur Partenaire';
       }
 
-      await _firestore.collection('orders').doc(orderId).update({
-        'driverId': driverId,
-        'driverName': driverName,
-        'driverPhone': driverPhone,
+      await _firestore.runTransaction((tx) async {
+        final orderRef = _firestore.collection('orders').doc(orderId);
+        final snap = await tx.get(orderRef);
+        if (!snap.exists || snap.data() == null) {
+          throw Exception("Commande introuvable.");
+        }
+        final data = snap.data()!;
+        final int status = (data['status'] as num?)?.toInt() ?? 0;
+        final String currentDriver = (data['driverId'] ?? data['livreurId'] ?? '').toString().trim();
+        if (status != 2) {
+          throw Exception("Cette commande n'est plus prête pour livraison.");
+        }
+        if (currentDriver.isNotEmpty && currentDriver != driverId) {
+          throw Exception("Course déjà attribuée à un autre livreur.");
+        }
+        tx.update(orderRef, {
+          'driverId': driverId,
+          'livreurId': driverId,
+          'driverName': driverName,
+          'driverPhone': driverPhone,
+          'pickedUpAt': null,
+        });
       });
       unawaited(OrderNotificationService.notifyDriverAssigned(
         orderId: orderId,
