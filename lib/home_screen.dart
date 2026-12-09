@@ -24,6 +24,7 @@ import 'package:latlong2/latlong.dart';
 import 'screens/explorer_screen.dart';
 import 'screens/filter_modal.dart';
 import 'widgets/home_carousel_widget.dart';
+import 'utils/parent_category_icons.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -311,19 +312,55 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 12),
                   SizedBox(
                     height: 95,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      physics: const BouncingScrollPhysics(),
-                      children: [
-                        JuicyWrapper(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Tout"))), child: const CategoryIcon(label: "Tout", iconData: Icons.restaurant_menu, isSelected: true)),
-                        JuicyWrapper(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Grillades"))), child: const CategoryIcon(label: "Grillades", iconData: Icons.outdoor_grill)),
-                        JuicyWrapper(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Poisson"))), child: const CategoryIcon(label: "Poisson", iconData: Icons.set_meal)),
-                        JuicyWrapper(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Pasta"))), child: const CategoryIcon(label: "Pasta", iconData: Icons.dinner_dining)),
-                        JuicyWrapper(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Pizza"))), child: const CategoryIcon(label: "Pizza", iconData: Icons.local_pizza)),
-                        JuicyWrapper(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Burger"))), child: const CategoryIcon(label: "Burger", iconData: Icons.lunch_dining)),
-                        JuicyWrapper(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Boissons"))), child: const CategoryIcon(label: "Boissons", iconData: Icons.local_drink)),
-                      ].animate(interval: 50.ms).fade(duration: 300.ms).slideY(begin: 0.2, curve: Curves.easeOutQuad),
+                    child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: FirebaseFirestore.instance
+                          .collection('settings')
+                          .doc(AppParentCategoriesConfig.firestoreDocId)
+                          .snapshots(),
+                      builder: (context, snapshot) {
+                        final config = (snapshot.hasData && snapshot.data!.exists)
+                            ? AppParentCategoriesConfig.fromJson(snapshot.data!.data())
+                            : AppParentCategoriesConfig.defaults;
+                        final parentCategories = config.activeItems;
+
+                        return ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          physics: const BouncingScrollPhysics(),
+                          children: [
+                            JuicyWrapper(
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const ExplorerScreen(category: "Tout"),
+                                ),
+                              ),
+                              child: const CategoryIcon(
+                                label: "Tout",
+                                iconData: Icons.restaurant_menu,
+                                isSelected: true,
+                              ),
+                            ),
+                            ...parentCategories.map(
+                              (parent) => JuicyWrapper(
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ExplorerScreen(
+                                      category: parent.name,
+                                      parentCategory: parent,
+                                    ),
+                                  ),
+                                ),
+                                child: CategoryIcon(
+                                  label: parent.name,
+                                  iconData: appParentCategoryIcon(parent.iconKey),
+                                ),
+                              ),
+                            ),
+                          ].animate(interval: 50.ms).fade(duration: 300.ms).slideY(begin: 0.2, curve: Curves.easeOutQuad),
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 12),

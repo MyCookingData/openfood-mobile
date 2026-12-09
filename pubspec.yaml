@@ -1,7 +1,7 @@
 name: openfood_mobile
 description: OpenFood - Application Mobile Client & Livreur (Martinique & Caraïbes)
 publish_to: 'none'
-version: 1.0.3+33
+version: 1.0.3+34
 
 environment:
   sdk: ^3.0.0

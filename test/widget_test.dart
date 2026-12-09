@@ -1851,5 +1851,86 @@ void main() {
       expect(unlinkedMenus.changed, isTrue);
       expect(unlinkedMenus.menuTypes.first.contentGroups.first.options[0].linkedInventoryItemId, isNull);
     });
+
+    test('CategoryModel parentCategoryIds, AppParentCategoriesConfig & ParentCategoryMatchHelper matching', () {
+      final config = AppParentCategoriesConfig.fromJson(null);
+      expect(config.activeItems.length, 6);
+      expect(config.activeItems.first.id, 'grillades');
+
+      final burgerParent = config.activeItems.firstWhere((c) => c.id == 'burger');
+      final grillParent = config.activeItems.firstWhere((c) => c.id == 'grillades');
+
+      final catBurgers = CategoryModel.fromJson({
+        'id': '4Iq0sM3aFlmED2yzhHkY',
+        'name': 'Burgers',
+        'parentCategoryIds': ['burger'],
+      });
+      final catWraps = CategoryModel.fromJson({
+        'id': 'JdtnnE2CjBSaeBzP0X1G',
+        'name': 'Wraps',
+        'parentCategoryIds': ['burger', 'grillades'],
+      });
+      final catPoulet = CategoryModel.fromJson({
+        'id': 'coHoheCTccGWcInbZShz',
+        'name': 'Poulet',
+        'parentCategoryId': 'grillades',
+      });
+      final dishCats = [catBurgers, catWraps, catPoulet];
+
+      expect(catBurgers.toJson()['parentCategoryIds'], ['burger']);
+      expect(catPoulet.parentCategoryIds, ['grillades']);
+
+      // Matches assigned child categories + direct parent name + category id (case-insensitive)
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategory(
+          'Burgers',
+          parent: burgerParent,
+          allDishCategories: dishCats,
+        ),
+        isTrue,
+      );
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategory(
+          '  wraps ',
+          parent: burgerParent,
+          allDishCategories: dishCats,
+        ),
+        isTrue,
+      );
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategory(
+          'burgers',
+          parent: burgerParent,
+          allDishCategories: dishCats,
+        ),
+        isTrue,
+      );
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategory(
+          'Poulet',
+          parent: burgerParent,
+          allDishCategories: dishCats,
+        ),
+        isFalse,
+      );
+      // Multi-parent support: Wraps matches Grillades too
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategory(
+          'Wraps',
+          parent: grillParent,
+          allDishCategories: dishCats,
+        ),
+        isTrue,
+      );
+      // Fallback matching when parent is null
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategory(
+          'Poulet',
+          fallbackCategoryName: 'Grillades',
+          allDishCategories: dishCats,
+        ),
+        isTrue,
+      );
+    });
   });
 }
