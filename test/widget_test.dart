@@ -1769,5 +1769,87 @@ void main() {
       expect(prodRoundTrip.menuConfigs.first.customMenuPriceTTC, 12.90);
       expect(prodRoundTrip.menuConfigs.last.customMenuPriceTTC, isNull);
     });
+
+    test('InventorySyncHelper propagates stock status across menuTypes and product modifierGroups', () {
+      expect(InventorySyncHelper.normalizeName('  Coca-Cola   33 cl '), 'coca-cola 33 cl');
+
+      final menuNormal = MenuTypeModel(
+        id: 'm_normal',
+        name: 'Menu Normal',
+        contentGroups: [
+          ProductModifierGroup(
+            id: 'g_boisson',
+            name: 'Boisson',
+            options: [
+              // Linked explicitly
+              ProductModifierOption(
+                id: 'o_fanta',
+                name: 'Fanta 33cl',
+                linkedInventoryItemId: 'inv_fanta',
+                isAvailable: true,
+              ),
+              // Unlinked option matching by normalized name
+              ProductModifierOption(
+                id: 'o_coca',
+                name: '  Coca-Cola 33cl ',
+                linkedInventoryItemId: null,
+                isAvailable: true,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      // Marking inv_fanta out of stock updates menu option via ID
+      final menuFantaOut = InventorySyncHelper.applyAvailabilityToMenuTypes(
+        [menuNormal],
+        inventoryItemId: 'inv_fanta',
+        inventoryItemName: 'Fanta 33cl',
+        isAvailable: false,
+      );
+      expect(menuFantaOut.changed, isTrue);
+      expect(menuFantaOut.updatedCount, 1);
+      expect(menuFantaOut.menuTypes.first.contentGroups.first.options[0].isAvailable, isFalse);
+      expect(menuFantaOut.menuTypes.first.contentGroups.first.options[1].isAvailable, isTrue);
+
+      // Marking inv_coca out of stock heals missing linkedInventoryItemId by normalized name
+      final menuCocaOut = InventorySyncHelper.applyAvailabilityToMenuTypes(
+        menuFantaOut.menuTypes,
+        inventoryItemId: 'inv_coca',
+        inventoryItemName: 'coca-cola 33cl',
+        isAvailable: false,
+      );
+      expect(menuCocaOut.changed, isTrue);
+      expect(menuCocaOut.updatedCount, 1);
+      final cocaOpt = menuCocaOut.menuTypes.first.contentGroups.first.options[1];
+      expect(cocaOpt.isAvailable, isFalse);
+      expect(cocaOpt.linkedInventoryItemId, 'inv_coca');
+
+      expect(
+        InventorySyncHelper.countMenuTypesUsingItem(
+          menuCocaOut.menuTypes,
+          inventoryItemId: 'inv_coca',
+          inventoryItemName: 'Coca-Cola 33cl',
+        ),
+        1,
+      );
+
+      // Re-enabling stock propagates back to true and unlinking clears dangling IDs
+      final prodGroupsRes = InventorySyncHelper.applyAvailabilityToGroups(
+        menuCocaOut.menuTypes.first.contentGroups,
+        inventoryItemId: 'inv_coca',
+        inventoryItemName: 'Coca-Cola 33cl',
+        isAvailable: true,
+      );
+      expect(prodGroupsRes.changed, isTrue);
+      expect(prodGroupsRes.groups.first.options[1].isAvailable, isTrue);
+
+      final unlinkedMenus = InventorySyncHelper.unlinkInventoryItemFromMenuTypes(
+        menuCocaOut.menuTypes,
+        'inv_fanta',
+      );
+      expect(unlinkedMenus.changed, isTrue);
+      expect(unlinkedMenus.menuTypes.first.contentGroups.first.options[0].linkedInventoryItemId, isNull);
+    });
   });
 }
