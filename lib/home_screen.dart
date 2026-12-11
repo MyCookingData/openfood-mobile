@@ -449,19 +449,39 @@ class _HomeScreenState extends State<HomeScreen> {
                                 }
                                 final product = ProductModel.fromJson(data);
                                 final displayRestoName = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
+                                final menuTypes = RestaurantHelper.getMenuTypes(rId);
+                                final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(product, menuTypes);
+                                final displayPriceTTC = ProductMenuHelper.resolveDisplayPriceTTC(product, menuTypes);
+                                final resolvedBadge = product.badgeText.isNotEmpty
+                                    ? product.badgeText
+                                    : (isMenuOnly ? "MENU" : "NOUVEAU");
 
                                 return JuicyWrapper(
-                                  onTap: product.isAvailable ? () => PersoModal.show(context, product: product, emoji: "") : () {},
+                                  onTap: product.isAvailable
+                                      ? () => PersoModal.show(
+                                            context,
+                                            product: product,
+                                            emoji: "",
+                                            restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
+                                          )
+                                      : () {},
                                   child: DishCard(
                                     title: product.name,
                                     restaurant: displayRestoName,
-                                    price: product.priceHT * (1 + product.vatRate / 100),
+                                    price: displayPriceTTC,
                                     emoji: "",
-                                    badgeText: product.badgeText.isNotEmpty ? product.badgeText : "NOUVEAU",
+                                    badgeText: resolvedBadge,
                                     isAvailable: product.isAvailable,
                                     imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
                                     imageUrl: product.image,
-                                    onAdd: product.isAvailable ? () => PersoModal.show(context, product: product, emoji: "") : null,
+                                    onAdd: product.isAvailable
+                                        ? () => PersoModal.show(
+                                              context,
+                                              product: product,
+                                              emoji: "",
+                                              restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
+                                            )
+                                        : null,
                                   ),
                                 ).animate().fade(duration: 400.ms, delay: (doc.reference.id.hashCode % 5 * 100).ms).slideX(begin: 0.1, curve: Curves.easeOutQuad);
                               }).toList(),

@@ -14,6 +14,28 @@ class RestaurantHelper {
     'jzonpofrkrwnihkym5o3': "OFYL Grill",
   };
 
+  static final Map<String, List<MenuTypeModel>> _menuTypesCache = {};
+
+  /// Enregistre les types de menus configurés pour un restaurant afin d'éviter un rechargement inutile.
+  static void registerMenuTypes(String? idOrName, List<MenuTypeModel> menuTypes) {
+    if (idOrName == null) return;
+    final clean = idOrName.split(' · ').first.trim();
+    if (clean.isEmpty) return;
+    final copy = List<MenuTypeModel>.unmodifiable(menuTypes);
+    _menuTypesCache[clean] = copy;
+    _menuTypesCache[clean.toLowerCase()] = copy;
+  }
+
+  /// Retourne les types de menus en cache pour un restaurant (ou liste vide).
+  static List<MenuTypeModel> getMenuTypes(String? idOrName) {
+    if (idOrName == null) return const [];
+    final clean = idOrName.split(' · ').first.trim();
+    if (clean.isEmpty) return const [];
+    return _menuTypesCache[clean] ??
+        _menuTypesCache[clean.toLowerCase()] ??
+        const [];
+  }
+
   /// Enregistre une correspondance ID -> Nom lisible
   static void registerRestaurant(String? id, String? name) {
     if (id == null || name == null) return;

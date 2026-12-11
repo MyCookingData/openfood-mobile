@@ -160,7 +160,12 @@ class ExplorerScreen extends StatelessWidget {
                             }
                             final product = ProductModel.fromJson(data);
                             final displayResto = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
-                            final priceTTC = product.priceHT * (1 + product.vatRate / 100);
+                            final menuTypes = RestaurantHelper.getMenuTypes(rId);
+                            final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(product, menuTypes);
+                            final priceTTC = ProductMenuHelper.resolveDisplayPriceTTC(product, menuTypes);
+                            final resolvedBadge = product.badgeText.isNotEmpty
+                                ? product.badgeText
+                                : (isMenuOnly ? "MENU" : "NOUVEAU");
 
                             return GestureDetector(
                               onTap: product.isAvailable
@@ -169,6 +174,7 @@ class ExplorerScreen extends StatelessWidget {
                                         context,
                                         product: product,
                                         emoji: "",
+                                        restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
                                       );
                                     }
                                   : () {},
@@ -179,12 +185,17 @@ class ExplorerScreen extends StatelessWidget {
                                 restaurant: displayResto,
                                 price: priceTTC,
                                 emoji: "",
-                                badgeText: product.badgeText.isNotEmpty ? product.badgeText : "NOUVEAU",
+                                badgeText: resolvedBadge,
                                 isAvailable: product.isAvailable,
                                 imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
                                 imageUrl: product.image,
                                 onAdd: product.isAvailable
-                                    ? () => PersoModal.show(context, product: product, emoji: "")
+                                    ? () => PersoModal.show(
+                                          context,
+                                          product: product,
+                                          emoji: "",
+                                          restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
+                                        )
                                     : null,
                               ),
                             ).animate().fade(duration: 280.ms, delay: ((index % 6) * 35).ms).slideY(begin: 0.06, curve: Curves.easeOutQuad);

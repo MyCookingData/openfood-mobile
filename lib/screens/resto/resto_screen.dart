@@ -560,6 +560,7 @@ class _RestoScreenState extends State<RestoScreen> {
                     }
                   }
                   RestaurantHelper.registerRestaurant(restaurantId, actualRestoName);
+                  RestaurantHelper.registerMenuTypes(restaurantId, restaurantMenuTypes);
                   final openStatus = OpeningHoursHelper.getStatus(
                     openingHours,
                     manualStatus: manualStatus,
@@ -725,11 +726,26 @@ class _RestoScreenState extends State<RestoScreen> {
                           data['restaurantName'] = actualRestoName;
                         }
                         final product = ProductModel.fromJson(data);
-                        
+                        final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(
+                          product,
+                          restaurantMenuTypes,
+                        );
+                        final displayPrice = ProductMenuHelper.resolveDisplayPriceTTC(
+                          product,
+                          restaurantMenuTypes,
+                        );
+                        final rawDesc = (data['description'] ?? '').toString();
+                        final displayDesc = (isMenuOnly &&
+                                !rawDesc.toLowerCase().contains('menu'))
+                            ? (rawDesc.trim().isNotEmpty
+                                ? 'Menu • $rawDesc'
+                                : 'Vendu en menu complet')
+                            : rawDesc;
+
                         return BestsellerCard(
                           title: data['name'] ?? 'Inconnu',
-                          description: data['description'] ?? '',
-                          price: product.priceHT * (1 + product.vatRate / 100),
+                          description: displayDesc,
+                          price: displayPrice,
                           imageUrl: product.image,
                           isRestaurantOpen: openStatus.isOpen,
                           imageGradient: const [Color(0xFF071408), Color(0xFF1A4020)],
@@ -792,11 +808,26 @@ class _RestoScreenState extends State<RestoScreen> {
                           data['restaurantName'] = actualRestoName;
                         }
                         final product = ProductModel.fromJson(data);
-                        
+                        final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(
+                          product,
+                          restaurantMenuTypes,
+                        );
+                        final displayPrice = ProductMenuHelper.resolveDisplayPriceTTC(
+                          product,
+                          restaurantMenuTypes,
+                        );
+                        final rawDesc = (data['description'] ?? '').toString();
+                        final displayDesc = (isMenuOnly &&
+                                !rawDesc.toLowerCase().contains('menu'))
+                            ? (rawDesc.trim().isNotEmpty
+                                ? 'Menu • $rawDesc'
+                                : 'Vendu en menu complet')
+                            : rawDesc;
+
                         return ProductTile(
                           title: data['name'] ?? 'Inconnu',
-                          description: data['description'] ?? '',
-                          price: product.priceHT * (1 + product.vatRate / 100),
+                          description: displayDesc,
+                          price: displayPrice,
                           emoji: "",
                           isAvailable: product.isAvailable,
                           isRestaurantOpen: openStatus.isOpen,

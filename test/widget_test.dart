@@ -2164,4 +2164,121 @@ void main() {
       expect(history.last['newDriverId'], 'drv_3');
     });
   });
+
+  group('ProductMenuOnly & ProductMenuHelper Tests', () {
+    test('ProductModel menuOnly defaults to false and round-trips true cleanly', () {
+      final legacy = ProductModel.fromJson({
+        'id': 'p_legacy',
+        'restaurantId': 'r1',
+        'category': 'Burgers',
+        'name': 'Classic',
+        'priceHT': 10.0,
+      });
+      expect(legacy.menuOnly, isFalse);
+      expect(legacy.toJson()['menuOnly'], isFalse);
+
+      final menuOnlyProd = ProductModel.fromJson({
+        'id': 'p_menu_only',
+        'restaurantId': 'r1',
+        'category': 'Burgers',
+        'name': 'Menu Smash',
+        'priceHT': 10.0,
+        'vatRate': 2.1,
+        'menuOnly': true,
+        'menuConfigs': [
+          {'menuTypeId': 'mt_classic', 'enabled': true, 'customMenuPriceTTC': 14.90},
+        ],
+      });
+      expect(menuOnlyProd.menuOnly, isTrue);
+      expect(menuOnlyProd.toJson()['menuOnly'], isTrue);
+    });
+
+    test('ProductMenuHelper resolves active choices, effective menuOnly, and display prices', () {
+      final menuClassic = MenuTypeModel(
+        id: 'mt_classic',
+        name: 'Menu Classique',
+        pricingMode: MenuPricingModes.fixedAmount,
+        pricingValue: 3.50,
+        roundingMode: MenuRoundingModes.none,
+        isActive: true,
+      );
+      final menuXL = MenuTypeModel(
+        id: 'mt_xl',
+        name: 'Menu XL',
+        pricingMode: MenuPricingModes.fixedAmount,
+        pricingValue: 5.50,
+        roundingMode: MenuRoundingModes.none,
+        isActive: true,
+      );
+      final menuInactive = MenuTypeModel(
+        id: 'mt_old',
+        name: 'Ancien Menu',
+        isActive: false,
+      );
+
+      final carteAllowed = ProductModel(
+        id: 'p1',
+        restaurantId: 'r1',
+        category: 'Burgers',
+        name: 'Burger',
+        description: '',
+        image: '',
+        priceHT: 10.0,
+        vatRate: 2.1,
+        menuOnly: false,
+        menuConfigs: const [
+          ProductMenuOptionConfig(menuTypeId: 'mt_classic', enabled: true),
+        ],
+      );
+      expect(
+        ProductMenuHelper.isEffectivelyMenuOnly(carteAllowed, [menuClassic]),
+        isFalse,
+      );
+      expect(
+        ProductMenuHelper.resolveDisplayPriceTTC(carteAllowed, [menuClassic]),
+        10.21,
+      );
+
+      final strictlyMenu = ProductModel(
+        id: 'p2',
+        restaurantId: 'r1',
+        category: 'Burgers',
+        name: 'Menu Double',
+        description: '',
+        image: '',
+        priceHT: 10.0,
+        vatRate: 2.1,
+        menuOnly: true,
+        menuConfigs: const [
+          ProductMenuOptionConfig(menuTypeId: 'mt_classic', enabled: true, customMenuPriceTTC: 13.49),
+          ProductMenuOptionConfig(menuTypeId: 'mt_xl', enabled: true, customMenuPriceTTC: 15.99),
+          ProductMenuOptionConfig(menuTypeId: 'mt_old', enabled: true),
+        ],
+      );
+      final activeChoices = ProductMenuHelper.resolveActiveMenuChoices(
+        strictlyMenu,
+        [menuClassic, menuXL, menuInactive],
+      );
+      expect(activeChoices.length, 2);
+      expect(
+        ProductMenuHelper.isEffectivelyMenuOnly(strictlyMenu, [menuClassic, menuXL]),
+        isTrue,
+      );
+      // Returns lowest menu TTC among active choices
+      expect(
+        ProductMenuHelper.resolveDisplayPriceTTC(strictlyMenu, [menuClassic, menuXL]),
+        13.49,
+      );
+
+      // Safety fallback when restaurant has no active matching menu types
+      expect(
+        ProductMenuHelper.isEffectivelyMenuOnly(strictlyMenu, [menuInactive]),
+        isFalse,
+      );
+      expect(
+        ProductMenuHelper.resolveDisplayPriceTTC(strictlyMenu, const []),
+        13.49,
+      );
+    });
+  });
 }

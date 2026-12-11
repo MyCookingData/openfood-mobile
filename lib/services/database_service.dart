@@ -15,6 +15,16 @@ class DatabaseService {
         if (name.isNotEmpty && !RestaurantHelper.isRawId(name)) {
           RestaurantHelper.registerRestaurant(doc.id, name);
         }
+        if (data['menuTypes'] is List) {
+          final menuTypes = (data['menuTypes'] as List)
+              .whereType<Map>()
+              .map((e) => MenuTypeModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          RestaurantHelper.registerMenuTypes(doc.id, menuTypes);
+          if (name.trim().isNotEmpty) {
+            RestaurantHelper.registerMenuTypes(name, menuTypes);
+          }
+        }
         return data;
       }).where((data) => !RestaurantModel.isHiddenMap(data)).toList();
     });

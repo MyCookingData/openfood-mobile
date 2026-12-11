@@ -95,11 +95,20 @@ class _PersoModalState extends State<PersoModal> {
       _checkingOpenStatus = true;
       _loadRestaurantOpenStatus();
     }
-    if (widget.restaurantMenuTypes != null) {
+    if (widget.restaurantMenuTypes != null && widget.restaurantMenuTypes!.isNotEmpty) {
       _menuTypes = widget.restaurantMenuTypes!;
-    } else if (widget.product.menuConfigs.any((c) => c.enabled) &&
-        widget.product.restaurantId.trim().isNotEmpty) {
-      _loadRestaurantMenuTypes();
+      RestaurantHelper.registerMenuTypes(widget.product.restaurantId, _menuTypes);
+    } else {
+      final cached = RestaurantHelper.getMenuTypes(widget.product.restaurantId);
+      if (cached.isNotEmpty) {
+        _menuTypes = cached;
+      } else if (widget.product.menuConfigs.any((c) => c.enabled) &&
+          widget.product.restaurantId.trim().isNotEmpty) {
+        _loadRestaurantMenuTypes();
+      }
+    }
+    if (_isMenuOnlyActive) {
+      _applyMenuSelectionState(_availableMenuChoices.first.menuType.id);
     }
     // Initialize selections for each modifier group
     for (int i = 0; i < widget.product.modifierGroups.length; i++) {
@@ -122,7 +131,13 @@ class _PersoModalState extends State<PersoModal> {
       if (!mounted || !doc.exists || doc.data() == null) return;
       final resto = RestaurantModel.fromJson({...doc.data()!, 'id': doc.id});
       if (resto.menuTypes.isNotEmpty) {
-        setState(() => _menuTypes = resto.menuTypes);
+        RestaurantHelper.registerMenuTypes(doc.id, resto.menuTypes);
+        setState(() {
+          _menuTypes = resto.menuTypes;
+          if (_isMenuOnlyActive && _selectedMenuTypeId == null) {
+            _applyMenuSelectionState(_availableMenuChoices.first.menuType.id);
+          }
+        });
       }
     } catch (_) {}
   }
@@ -141,6 +156,9 @@ class _PersoModalState extends State<PersoModal> {
     return choices;
   }
 
+  bool get _isMenuOnlyActive =>
+      widget.product.menuOnly && _availableMenuChoices.isNotEmpty;
+
   _MenuOptionChoice? get _selectedMenuChoice {
     if (_selectedMenuTypeId == null) return null;
     for (final c in _availableMenuChoices) {
@@ -149,23 +167,27 @@ class _PersoModalState extends State<PersoModal> {
     return null;
   }
 
-  void _selectMenuFormula(String? menuTypeId) {
-    setState(() {
-      _selectedMenuTypeId = menuTypeId;
-      _menuContentSelections.clear();
-      final selected = _selectedMenuChoice;
-      if (selected != null) {
-        for (int i = 0; i < selected.menuType.contentGroups.length; i++) {
-          _menuContentSelections[i] = [];
-          final group = selected.menuType.contentGroups[i];
-          if (group.minSelections > 0 && group.options.isNotEmpty) {
-            final idx = group.options.indexWhere((opt) => opt.isAvailable);
-            if (idx != -1) {
-              _menuContentSelections[i]!.add(idx);
-            }
+  void _applyMenuSelectionState(String? menuTypeId) {
+    _selectedMenuTypeId = menuTypeId;
+    _menuContentSelections.clear();
+    final selected = _selectedMenuChoice;
+    if (selected != null) {
+      for (int i = 0; i < selected.menuType.contentGroups.length; i++) {
+        _menuContentSelections[i] = [];
+        final group = selected.menuType.contentGroups[i];
+        if (group.minSelections > 0 && group.options.isNotEmpty) {
+          final idx = group.options.indexWhere((opt) => opt.isAvailable);
+          if (idx != -1) {
+            _menuContentSelections[i]!.add(idx);
           }
         }
       }
+    }
+  }
+
+  void _selectMenuFormula(String? menuTypeId) {
+    setState(() {
+      _applyMenuSelectionState(menuTypeId);
     });
   }
 
@@ -225,6 +247,9 @@ class _PersoModalState extends State<PersoModal> {
   double get _finalTotalTTC => _finalTotalHT * (1 + widget.product.vatRate / 100);
 
   bool _isSelectionValid() {
+    if (_isMenuOnlyActive && _selectedMenuChoice == null) {
+      return false;
+    }
     final selectedMenu = _selectedMenuChoice;
     if (selectedMenu != null) {
       for (int i = 0; i < selectedMenu.menuType.contentGroups.length; i++) {
@@ -450,7 +475,7 @@ class _PersoModalState extends State<PersoModal> {
                       Text(widget.product.description, style: const TextStyle(color: AppTheme.muted, fontSize: 13, height: 1.5)),
                       const SizedBox(height: 14),
                       Text(
-                        "${(widget.product.priceHT * (1 + widget.product.vatRate/100)).toStringAsFixed(2).replaceAll('.', ',')} €",
+                        "${ProductMenuHelper.resolveDisplayPriceTTC(widget.product, _menuTypes).toStringAsFixed(2).replaceAll('.', ',')} €",
                         style: const TextStyle(color: AppTheme.greenXl, fontSize: 24, fontWeight: FontWeight.w800),
                       ),const SizedBox(height: 18),
                       
@@ -672,29 +697,91 @@ class _PersoModalState extends State<PersoModal> {
     final double baseTTC = MenuTypeModel.round2(
       widget.product.priceHT * (1 + widget.product.vatRate / 100),
     );
+    final bool isMenuOnly = _isMenuOnlyActive;
+    final choices = _availableMenuChoices;
+
+    if (isMenuOnly && choices.length == 1) {
+      final only = choices.first;
+      final menuTTC = only.menuType.computeMenuPriceTTC(
+        baseTTC,
+        customMenuPriceTTC: only.config.customMenuPriceTTC,
+      );
+      final desc = only.menuType.description.isNotEmpty
+          ? only.menuType.description
+          : only.menuType.contentGroups.map((g) => g.name).join(' + ');
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E8B3A).withValues(alpha: 0.14),
+          border: Border.all(color: AppTheme.greenXl, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.restaurant_menu, color: AppTheme.greenXl, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Format ${only.menuType.name}',
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppTheme.cream),
+                  ),
+                  Text(
+                    desc.isNotEmpty ? desc : 'Vendu directement en menu complet',
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €',
+              style: const TextStyle(color: AppTheme.greenXl, fontSize: 13, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Choisissez votre formule', style: AppTheme.titleStyle.copyWith(fontSize: 15)),
-        const SizedBox(height: 2),
-        const Text('Seul ou en menu complet', style: TextStyle(color: AppTheme.muted, fontSize: 11)),
-        const SizedBox(height: 10),
-        _buildFormulaCard(
-          selected: _selectedMenuTypeId == null,
-          title: 'Seul (à la carte)',
-          subtitle: 'Produit uniquement',
-          trailingText: '${baseTTC.toStringAsFixed(2).replaceAll('.', ',')} €',
-          onTap: () => _selectMenuFormula(null),
+        Text(
+          isMenuOnly ? 'Choisissez votre format menu' : 'Choisissez votre formule',
+          style: AppTheme.titleStyle.copyWith(fontSize: 15),
         ),
-        ..._availableMenuChoices.map((choice) {
+        const SizedBox(height: 2),
+        Text(
+          isMenuOnly ? 'Vendu uniquement en menu' : 'Seul ou en menu complet',
+          style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+        ),
+        const SizedBox(height: 10),
+        if (!isMenuOnly)
+          _buildFormulaCard(
+            selected: _selectedMenuTypeId == null,
+            title: 'Seul (à la carte)',
+            subtitle: 'Produit uniquement',
+            trailingText: '${baseTTC.toStringAsFixed(2).replaceAll('.', ',')} €',
+            onTap: () => _selectMenuFormula(null),
+          ),
+        ...choices.map((choice) {
           final menuTTC = choice.menuType.computeMenuPriceTTC(
             baseTTC,
             customMenuPriceTTC: choice.config.customMenuPriceTTC,
           );
-          final diffTTC = MenuTypeModel.round2(menuTTC - baseTTC);
-          final trailing = diffTTC > 0
-              ? '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} € (+${diffTTC.toStringAsFixed(2).replaceAll('.', ',')} €)'
-              : '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €';
+          final String trailing;
+          if (isMenuOnly) {
+            trailing = '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €';
+          } else {
+            final diffTTC = MenuTypeModel.round2(menuTTC - baseTTC);
+            trailing = diffTTC > 0
+                ? '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} € (+${diffTTC.toStringAsFixed(2).replaceAll('.', ',')} €)'
+                : '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €';
+          }
           final desc = choice.menuType.description.isNotEmpty
               ? choice.menuType.description
               : choice.menuType.contentGroups.map((g) => g.name).join(' + ');
