@@ -2,11 +2,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfood_models/openfood_models.dart';
+import 'package:openfood_mobile/main.dart';
 import 'package:openfood_mobile/providers/cart_provider.dart';
 import 'package:openfood_mobile/services/auth_service.dart';
 import 'package:openfood_mobile/services/database_service.dart';
 import 'package:openfood_mobile/services/notification_service.dart';
 import 'package:openfood_mobile/services/order_notification_service.dart';
+import 'package:openfood_mobile/utils/app_clock_notifier.dart';
 import 'package:openfood_mobile/utils/carousel_action_handler.dart';
 import 'package:openfood_mobile/utils/opening_hours_helper.dart' as mobile_hours;
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
@@ -2279,6 +2281,135 @@ void main() {
         ProductMenuHelper.resolveDisplayPriceTTC(strictlyMenu, const []),
         13.49,
       );
+    });
+  });
+
+  group('Live Opening Hours Refresh & Overnight Boundaries', () {
+    test('OpeningHoursHelper transitions cleanly at opening and closing minute boundaries', () {
+      final hours = <String, dynamic>{
+        'friday': const DaySchedule(
+          isOpen: true,
+          open: '18:30',
+          close: '22:30',
+          hasSecondSlot: false,
+        ).toJson(),
+      };
+
+      final beforeOpen = OpeningHoursHelper.getStatus(hours, now: DateTime(2026, 12, 11, 18, 29));
+      expect(beforeOpen.isOpen, isFalse);
+      expect(beforeOpen.detailStatus, 'Fermé · ouvre à 18h30');
+
+      final atOpen = OpeningHoursHelper.getStatus(hours, now: DateTime(2026, 12, 11, 18, 30));
+      expect(atOpen.isOpen, isTrue);
+      expect(atOpen.detailStatus, 'Ouvert · ferme à 22h30');
+
+      final justBeforeClose = OpeningHoursHelper.getStatus(hours, now: DateTime(2026, 12, 11, 22, 29));
+      expect(justBeforeClose.isOpen, isTrue);
+
+      final atClose = OpeningHoursHelper.getStatus(hours, now: DateTime(2026, 12, 11, 22, 30));
+      expect(atClose.isOpen, isFalse);
+    });
+
+    test('OpeningHoursHelper parses nested Map<Object?, Object?> day maps safely', () {
+      final rawDayMap = <Object?, Object?>{
+        'isOpen': true,
+        'open': '18:30',
+        'close': '22:30',
+        'hasSecondSlot': false,
+      };
+      final hours = <String, dynamic>{
+        'friday': rawDayMap,
+      };
+
+      final status = OpeningHoursHelper.getStatus(hours, now: DateTime(2026, 12, 11, 19, 0));
+      expect(status.isOpen, isTrue);
+      expect(status.detailStatus, 'Ouvert · ferme à 22h30');
+    });
+
+    test('OpeningHoursHelper checks yesterday overnight continuation accurately', () {
+      final fridayOvernightHours = <String, dynamic>{
+        'friday': const DaySchedule(
+          isOpen: true,
+          open: '18:30',
+          close: '02:00',
+          hasSecondSlot: false,
+        ).toJson(),
+        'saturday': const DaySchedule(isOpen: false).toJson(),
+      };
+
+      final satEarlyOpen = OpeningHoursHelper.getStatus(
+        fridayOvernightHours,
+        now: DateTime(2026, 12, 12, 0, 30),
+      );
+      expect(satEarlyOpen.isOpen, isTrue);
+      expect(satEarlyOpen.detailStatus, 'Ouvert · ferme à 02h00');
+
+      final satAtClose = OpeningHoursHelper.getStatus(
+        fridayOvernightHours,
+        now: DateTime(2026, 12, 12, 2, 0),
+      );
+      expect(satAtClose.isOpen, isFalse);
+
+      // Friday closed while Saturday is 18:30-02:00 -> Saturday 00:30 must stay closed
+      final saturdayOnlyOvernight = <String, dynamic>{
+        'friday': const DaySchedule(isOpen: false).toJson(),
+        'saturday': const DaySchedule(
+          isOpen: true,
+          open: '18:30',
+          close: '02:00',
+          hasSecondSlot: false,
+        ).toJson(),
+      };
+      final satMorningClosed = OpeningHoursHelper.getStatus(
+        saturdayOnlyOvernight,
+        now: DateTime(2026, 12, 12, 0, 30),
+      );
+      expect(satMorningClosed.isOpen, isFalse);
+      expect(satMorningClosed.detailStatus, 'Fermé · ouvre à 18h30');
+    });
+
+    testWidgets('AppClockNotifier updates UI automatically when opening hour arrives', (tester) async {
+      final clock = AppClockNotifier.testable(DateTime(2026, 12, 11, 18, 29));
+      addTearDown(clock.dispose);
+      final hours = <String, dynamic>{
+        'friday': const DaySchedule(
+          isOpen: true,
+          open: '18:30',
+          close: '22:30',
+          hasSecondSlot: false,
+        ).toJson(),
+      };
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<DateTime>(
+              valueListenable: clock,
+              builder: (context, now, _) {
+                final status = OpeningHoursHelper.getStatus(hours, now: now);
+                return Text(status.detailStatus);
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Fermé · ouvre à 18h30'), findsOneWidget);
+
+      clock.setNowForTest(DateTime(2026, 12, 11, 18, 30));
+      await tester.pump();
+
+      expect(find.text('Ouvert · ferme à 22h30'), findsOneWidget);
+    });
+  });
+
+  group('AuthGate Role Resolution Tests', () {
+    test('resolveRoleFromData handles livreur, whitespace/case, client, null and empty maps', () {
+      expect(AuthGate.resolveRoleFromData({'role': 'livreur'}), UserRole.livreur);
+      expect(AuthGate.resolveRoleFromData({'role': ' LIVREUR '}), UserRole.livreur);
+      expect(AuthGate.resolveRoleFromData({'role': 'client'}), UserRole.client);
+      expect(AuthGate.resolveRoleFromData(null), UserRole.client);
+      expect(AuthGate.resolveRoleFromData(<String, dynamic>{}), UserRole.client);
     });
   });
 }

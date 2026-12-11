@@ -19,6 +19,7 @@ import 'order_success_screen.dart';
 import '../services/analytics_service.dart';
 import '../services/auth_service.dart';
 import '../services/promo_service.dart';
+import '../utils/app_clock_notifier.dart';
 import '../utils/restaurant_helper.dart';
 import '../utils/ui_feedback.dart';
 import 'package:openfood_models/openfood_models.dart';
@@ -38,7 +39,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _saveCard = false;
   bool _isProcessing = false;
   RestaurantOpenStatus? _restaurantOpenStatus;
+  RestaurantScheduleSnapshot? _restaurantSchedule;
   final DateTime _enteredAt = DateTime.now();
+
+  void _onClockTick() {
+    final schedule = _restaurantSchedule;
+    if (!mounted || schedule == null) return;
+    final nextStatus = schedule.statusAt(AppClockNotifier.instance.value);
+    final prev = _restaurantOpenStatus;
+    if (prev == null ||
+        prev.isOpen != nextStatus.isOpen ||
+        prev.detailStatus != nextStatus.detailStatus ||
+        prev.nextChangeText != nextStatus.nextChangeText) {
+      setState(() {
+        _restaurantOpenStatus = nextStatus;
+      });
+    }
+  }
 
 
   Future<void> _applyPromo(CartProvider cart) async {
@@ -472,7 +489,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        MaterialPageRoute(
+          builder: (_) => const LoginScreen(returnToCallerOnClientLogin: true),
+        ),
       );
       if (!mounted) return;
       if (AuthService().currentUser == null) {
@@ -510,6 +529,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    AppClockNotifier.instance.addListener(_onClockTick);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final loc = Provider.of<LocationProvider>(context, listen: false);
       final cart = Provider.of<CartProvider>(context, listen: false);
@@ -525,11 +545,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
 
       if (cart.items.isNotEmpty) {
-        final status = await RestaurantHelper.fetchRestaurantOpenStatus(
-          cart.items.values.first.restaurantId,
-        );
+        final restId = cart.items.values.first.restaurantId;
+        final schedule = await RestaurantHelper.fetchRestaurantSchedule(restId);
+        final status = schedule?.statusAt(AppClockNotifier.instance.value) ??
+            await RestaurantHelper.fetchRestaurantOpenStatus(restId);
         if (mounted) {
-          setState(() => _restaurantOpenStatus = status);
+          setState(() {
+            _restaurantSchedule = schedule;
+            _restaurantOpenStatus = status;
+          });
         }
       }
     });
@@ -537,6 +561,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   void dispose() {
+    AppClockNotifier.instance.removeListener(_onClockTick);
     super.dispose();
   }
 

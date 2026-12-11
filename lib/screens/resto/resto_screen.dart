@@ -15,6 +15,7 @@ import '../../widgets/banner_card.dart';
 import '../../services/carousel_service.dart';
 import '../cart_screen.dart';
 import 'widgets/hero_slider.dart';
+import '../../utils/app_clock_notifier.dart';
 import '../../utils/restaurant_helper.dart';
 import '../../utils/ui_feedback.dart';
 import '../../utils/carousel_action_handler.dart';
@@ -163,17 +164,29 @@ class _RestoScreenState extends State<RestoScreen> {
     );
   }
 
-  void _showOpeningHoursModal(BuildContext context, Map<String, dynamic>? openingHours, String restoName) {
+  void _showOpeningHoursModal(
+    BuildContext context,
+    Map<String, dynamic>? openingHours,
+    String restoName, {
+    String? manualStatus,
+  }) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) {
-        final currentWeekday = DateTime.now().weekday;
-        final currentDayKey = OpeningHoursHelper.dayKeyFromWeekday(currentWeekday);
-        final status = OpeningHoursHelper.getStatus(openingHours);
+        return ValueListenableBuilder<DateTime>(
+          valueListenable: AppClockNotifier.instance,
+          builder: (ctx, now, _) {
+            final currentWeekday = now.weekday;
+            final currentDayKey = OpeningHoursHelper.dayKeyFromWeekday(currentWeekday);
+            final status = OpeningHoursHelper.getStatus(
+              openingHours,
+              manualStatus: manualStatus,
+              now: now,
+            );
 
-        return Container(
+            return Container(
           decoration: const BoxDecoration(
             color: Color(0xFF141915),
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -326,6 +339,8 @@ class _RestoScreenState extends State<RestoScreen> {
               ),
             ],
           ),
+        );
+          },
         );
       },
     );
@@ -561,12 +576,17 @@ class _RestoScreenState extends State<RestoScreen> {
                   }
                   RestaurantHelper.registerRestaurant(restaurantId, actualRestoName);
                   RestaurantHelper.registerMenuTypes(restaurantId, restaurantMenuTypes);
-                  final openStatus = OpeningHoursHelper.getStatus(
-                    openingHours,
-                    manualStatus: manualStatus,
-                  );
 
-                  return StreamBuilder<QuerySnapshot>(
+                  return ValueListenableBuilder<DateTime>(
+                    valueListenable: AppClockNotifier.instance,
+                    builder: (context, now, _) {
+                      final openStatus = OpeningHoursHelper.getStatus(
+                        openingHours,
+                        manualStatus: manualStatus,
+                        now: now,
+                      );
+
+                      return StreamBuilder<QuerySnapshot>(
                     stream: _categoriesStream,
                     builder: (context, catSnap) {
                       final Map<String, int> globalCategoryOrder = {};
@@ -620,14 +640,16 @@ class _RestoScreenState extends State<RestoScreen> {
                               final resolvedProduct = targetProduct;
                               WidgetsBinding.instance.addPostFrameCallback((_) {
                                 if (!mounted) return;
-                                PersoModal.show(
-                                  context,
-                                  product: resolvedProduct,
-                                  emoji: "",
-                                  isRestaurantOpen: openStatus.isOpen,
-                                  closedStatusMessage: openStatus.nextChangeText,
-                                  restaurantMenuTypes: restaurantMenuTypes,
-                                );
+                                  PersoModal.show(
+                                    context,
+                                    product: resolvedProduct,
+                                    emoji: "",
+                                    isRestaurantOpen: openStatus.isOpen,
+                                    closedStatusMessage: openStatus.nextChangeText,
+                                    openingHours: openingHours,
+                                    manualStatus: manualStatus,
+                                    restaurantMenuTypes: restaurantMenuTypes,
+                                  );
                               });
                             }
                           }
@@ -757,6 +779,8 @@ class _RestoScreenState extends State<RestoScreen> {
                               emoji: "",
                               isRestaurantOpen: openStatus.isOpen,
                               closedStatusMessage: openStatus.nextChangeText,
+                              openingHours: openingHours,
+                              manualStatus: manualStatus,
                               restaurantMenuTypes: restaurantMenuTypes,
                             );
                           },
@@ -774,6 +798,8 @@ class _RestoScreenState extends State<RestoScreen> {
                               product: product,
                               emoji: "",
                               isRestaurantOpen: true,
+                              openingHours: openingHours,
+                              manualStatus: manualStatus,
                               restaurantMenuTypes: restaurantMenuTypes,
                             );
                           },
@@ -841,6 +867,8 @@ class _RestoScreenState extends State<RestoScreen> {
                               emoji: "",
                               isRestaurantOpen: openStatus.isOpen,
                               closedStatusMessage: openStatus.nextChangeText,
+                              openingHours: openingHours,
+                              manualStatus: manualStatus,
                               restaurantMenuTypes: restaurantMenuTypes,
                             );
                           } : () {},
@@ -858,6 +886,8 @@ class _RestoScreenState extends State<RestoScreen> {
                               product: product,
                               emoji: "",
                               isRestaurantOpen: true,
+                              openingHours: openingHours,
+                              manualStatus: manualStatus,
                               restaurantMenuTypes: restaurantMenuTypes,
                             );
                           } : () {},
@@ -960,11 +990,21 @@ class _RestoScreenState extends State<RestoScreen> {
                               openStatus.detailStatus,
                               color: openStatus.isOpen ? AppTheme.greenXl : const Color(0xFFFF6B6B),
                               showDot: true,
-                              onTap: () => _showOpeningHoursModal(context, openingHours, actualRestoName),
+                              onTap: () => _showOpeningHoursModal(
+                                context,
+                                openingHours,
+                                actualRestoName,
+                                manualStatus: manualStatus,
+                              ),
                             ),
                             _buildInfoPill(
                               "🕒 Horaires",
-                              onTap: () => _showOpeningHoursModal(context, openingHours, actualRestoName),
+                              onTap: () => _showOpeningHoursModal(
+                                context,
+                                openingHours,
+                                actualRestoName,
+                                manualStatus: manualStatus,
+                              ),
                             ),
                             _buildInfoPill("⏱ 25–35 min"),
                             _buildInfoPill("🛵 dès ${cart.pricing.baseFee.toStringAsFixed(2).replaceAll('.', ',')}€"),
@@ -1015,6 +1055,8 @@ class _RestoScreenState extends State<RestoScreen> {
               );
                         },
                       );
+                    },
+                  );
                     },
                   );
                 },

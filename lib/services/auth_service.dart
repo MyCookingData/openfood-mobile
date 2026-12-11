@@ -365,6 +365,7 @@ class AuthService {
 
           // Synchronisation locale immédiate dans SharedPreferences
           try {
+            await clearLocalUserProfileCache();
             final prefs = await SharedPreferences.getInstance();
             if (data['phone'] != null) await prefs.setString('phoneNumber', data['phone']);
             if (data['firstName'] != null) await prefs.setString('firstName', data['firstName']);
@@ -394,8 +395,21 @@ class AuthService {
     return null;
   }
 
+  /// Supprime le cache local du profil utilisateur dans SharedPreferences.
+  static Future<void> clearLocalUserProfileCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('phoneNumber');
+      await prefs.remove('isPhoneValidated');
+      await prefs.remove('firstName');
+      await prefs.remove('lastName');
+      await prefs.remove('displayName');
+    } catch (_) {}
+  }
+
   // Déconnexion (Sign Out)
   Future<void> signOut() async {
+    await clearLocalUserProfileCache();
     await _firebaseAuth.signOut();
   }
 
@@ -448,7 +462,7 @@ class AuthService {
       final DocumentSnapshot doc = await _firestore.collection('users').doc(uid).get();
       if (doc.exists && doc.data() != null) {
         final data = doc.data() as Map<String, dynamic>;
-        final String roleString = data['role'] ?? 'client';
+        final String roleString = (data['role'] ?? 'client').toString().trim().toLowerCase();
         return UserRole.values.firstWhere(
           (e) => e.name == roleString,
           orElse: () => UserRole.client,

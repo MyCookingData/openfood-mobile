@@ -41,7 +41,6 @@ class _MainWrapperState extends State<MainWrapper> {
 
   @override
   void dispose() {
-    NotificationService.instance.stopListening();
     super.dispose();
   }
 

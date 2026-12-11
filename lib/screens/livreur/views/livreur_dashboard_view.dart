@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/theme.dart';
+import '../../../main.dart';
 import '../../../utils/string_extensions.dart';
 import 'package:openfood_models/openfood_models.dart';
 import '../../../services/app_version_service.dart';
@@ -380,6 +381,14 @@ class _LivreurDashboardViewState extends State<LivreurDashboardView> {
               _stopHeartbeat();
               await _persistOnlineState(false);
               await AuthService().signOut();
+              if (context.mounted) {
+                Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+                  MaterialPageRoute(
+                    builder: (_) => const AuthGate(initialClientIndex: 4),
+                  ),
+                  (route) => false,
+                );
+              }
             },
           )
         ],

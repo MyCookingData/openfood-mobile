@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth;
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -84,8 +85,50 @@ class MyApp extends StatelessWidget {
   }
 }
 
-class AuthGate extends StatelessWidget {
-  const AuthGate({super.key});
+class AuthGate extends StatefulWidget {
+  final int initialClientIndex;
+  const AuthGate({super.key, this.initialClientIndex = 0});
+
+  /// Détermine le rôle effectif depuis les données du document `users/{uid}`.
+  static UserRole resolveRoleFromData(Map<String, dynamic>? data) {
+    final rawRole = (data?['role'] ?? '').toString().trim().toLowerCase();
+    return rawRole == 'livreur' ? UserRole.livreur : UserRole.client;
+  }
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  late final Stream<auth.User?> _authStream;
+  String? _watchedUid;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
+  UserRole? _lastRenderedRole;
+
+  @override
+  void initState() {
+    super.initState();
+    _authStream = isFirebaseInitialized
+        ? auth.FirebaseAuth.instance.authStateChanges()
+        : const Stream<auth.User?>.empty();
+  }
+
+  Stream<DocumentSnapshot<Map<String, dynamic>>> _streamForUid(String uid) {
+    if (_watchedUid != uid || _userDocStream == null) {
+      _watchedUid = uid;
+      _userDocStream = FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
+    }
+    return _userDocStream!;
+  }
+
+  void _handleRoleRendered(UserRole resolvedRole) {
+    if (_lastRenderedRole != null && _lastRenderedRole != resolvedRole) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        NotificationService.navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      });
+    }
+    _lastRenderedRole = resolvedRole;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,12 +138,10 @@ class AuthGate extends StatelessWidget {
       return _buildDevBypassScreen(context);
     }
 
-    final authService = AuthService();
-
     return StreamBuilder<auth.User?>(
-      stream: authService.authStateChanges,
+      stream: _authStream,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
           return const Scaffold(
             backgroundColor: AppTheme.bg,
             body:
@@ -111,13 +152,19 @@ class AuthGate extends StatelessWidget {
         final auth.User? user = snapshot.data;
 
         if (user == null) {
-          return const MainWrapper();
+          _watchedUid = null;
+          _userDocStream = null;
+          _handleRoleRendered(UserRole.client);
+          return MainWrapper(
+            key: const ValueKey('client_guest'),
+            initialIndex: widget.initialClientIndex,
+          );
         }
 
-        return FutureBuilder<UserRole?>(
-          future: authService.getUserRole(user.uid),
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: _streamForUid(user.uid),
           builder: (context, roleSnapshot) {
-            if (roleSnapshot.connectionState == ConnectionState.waiting) {
+            if (roleSnapshot.connectionState == ConnectionState.waiting && !roleSnapshot.hasData) {
               return const Scaffold(
                 backgroundColor: AppTheme.bg,
                 body: Center(
@@ -125,13 +172,25 @@ class AuthGate extends StatelessWidget {
               );
             }
 
-            final role = roleSnapshot.data;
-
-            if (role == UserRole.livreur) {
-              return const LivreurHomeScreen();
+            if (roleSnapshot.hasError) {
+              _handleRoleRendered(UserRole.client);
+              return MainWrapper(
+                key: ValueKey('client_${user.uid}'),
+                initialIndex: widget.initialClientIndex,
+              );
             }
 
-            return const MainWrapper();
+            final role = AuthGate.resolveRoleFromData(roleSnapshot.data?.data());
+            _handleRoleRendered(role);
+
+            if (role == UserRole.livreur) {
+              return LivreurHomeScreen(key: ValueKey('livreur_${user.uid}'));
+            }
+
+            return MainWrapper(
+              key: ValueKey('client_${user.uid}'),
+              initialIndex: widget.initialClientIndex,
+            );
           },
         );
       },

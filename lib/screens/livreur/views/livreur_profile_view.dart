@@ -4,7 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/theme.dart';
 import '../../../services/auth_service.dart';
 import '../../../utils/ui_feedback.dart';
-import '../../auth/login_screen.dart';
+import '../../../main.dart';
 
 class LivreurProfileView extends StatelessWidget {
   const LivreurProfileView({super.key});
@@ -318,10 +318,18 @@ class LivreurProfileView extends StatelessWidget {
                       icon: const Icon(Icons.logout, color: AppTheme.red),
                       label: const Text("Se Déconnecter", style: TextStyle(color: AppTheme.red, fontWeight: FontWeight.bold)),
                       onPressed: () async {
-                        await FirebaseAuth.instance.signOut();
+                        try {
+                          await FirebaseFirestore.instance.collection('users').doc(user.uid).set(
+                            {'isOnline': false, 'offlineAt': FieldValue.serverTimestamp()},
+                            SetOptions(merge: true),
+                          );
+                        } catch (_) {}
+                        await AuthService().signOut();
                         if (context.mounted) {
-                          Navigator.of(context).pushAndRemoveUntil(
-                            MaterialPageRoute(builder: (context) => const LoginScreen()),
+                          Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+                            MaterialPageRoute(
+                              builder: (_) => const AuthGate(initialClientIndex: 4),
+                            ),
                             (Route<dynamic> route) => false,
                           );
                         }

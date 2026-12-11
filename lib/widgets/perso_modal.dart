@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../core/theme.dart';
 import 'package:openfood_models/openfood_models.dart';
 import 'upsell_modal.dart';
+import '../utils/app_clock_notifier.dart';
 import '../utils/cart_handler.dart';
 import '../utils/restaurant_helper.dart';
 import '../utils/ui_feedback.dart';
@@ -15,6 +16,8 @@ class PersoModal extends StatefulWidget {
   final List<Color>? gradient;
   final bool? isRestaurantOpen;
   final String? closedStatusMessage;
+  final Map<String, dynamic>? openingHours;
+  final String? manualStatus;
   final List<MenuTypeModel>? restaurantMenuTypes;
 
   const PersoModal({
@@ -24,6 +27,8 @@ class PersoModal extends StatefulWidget {
     this.gradient,
     this.isRestaurantOpen,
     this.closedStatusMessage,
+    this.openingHours,
+    this.manualStatus,
     this.restaurantMenuTypes,
   });
 
@@ -34,6 +39,8 @@ class PersoModal extends StatefulWidget {
     List<Color>? gradient,
     bool? isRestaurantOpen,
     String? closedStatusMessage,
+    Map<String, dynamic>? openingHours,
+    String? manualStatus,
     List<MenuTypeModel>? restaurantMenuTypes,
   }) {
     showModalBottomSheet(
@@ -46,6 +53,8 @@ class PersoModal extends StatefulWidget {
         gradient: gradient,
         isRestaurantOpen: isRestaurantOpen,
         closedStatusMessage: closedStatusMessage,
+        openingHours: openingHours,
+        manualStatus: manualStatus,
         restaurantMenuTypes: restaurantMenuTypes,
       ),
     );
@@ -76,24 +85,50 @@ class _PersoModalState extends State<PersoModal> {
   late bool _isRestaurantOpen;
   late bool _checkingOpenStatus;
   late String _closedStatusMessage;
+  RestaurantScheduleSnapshot? _scheduleSnapshot;
 
   @override
   void dispose() {
+    AppClockNotifier.instance.removeListener(_onClockTick);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onClockTick() {
+    final snapshot = _scheduleSnapshot;
+    if (!mounted || snapshot == null) return;
+    final status = snapshot.statusAt(AppClockNotifier.instance.value);
+    final nextMsg = status.nextChangeText.trim();
+    if (_isRestaurantOpen != status.isOpen || _closedStatusMessage != nextMsg) {
+      setState(() {
+        _isRestaurantOpen = status.isOpen;
+        _closedStatusMessage = nextMsg;
+      });
+    }
   }
 
   @override
   void initState() {
     super.initState();
+    AppClockNotifier.instance.addListener(_onClockTick);
     _closedStatusMessage = (widget.closedStatusMessage ?? '').trim();
-    if (widget.isRestaurantOpen != null) {
+    if (widget.openingHours != null || widget.manualStatus != null) {
+      _scheduleSnapshot = RestaurantScheduleSnapshot(
+        openingHours: widget.openingHours,
+        manualStatus: widget.manualStatus,
+      );
+      final live = _scheduleSnapshot!.statusAt(AppClockNotifier.instance.value);
+      _isRestaurantOpen = live.isOpen;
+      _closedStatusMessage = live.nextChangeText.trim();
+      _checkingOpenStatus = false;
+    } else if (widget.isRestaurantOpen != null) {
       _isRestaurantOpen = widget.isRestaurantOpen!;
       _checkingOpenStatus = false;
+      _loadRestaurantOpenStatus(showSpinner: false);
     } else {
       _isRestaurantOpen = true;
       _checkingOpenStatus = true;
-      _loadRestaurantOpenStatus();
+      _loadRestaurantOpenStatus(showSpinner: true);
     }
     if (widget.restaurantMenuTypes != null && widget.restaurantMenuTypes!.isNotEmpty) {
       _menuTypes = widget.restaurantMenuTypes!;
@@ -191,13 +226,21 @@ class _PersoModalState extends State<PersoModal> {
     });
   }
 
-  Future<void> _loadRestaurantOpenStatus() async {
+  Future<void> _loadRestaurantOpenStatus({bool showSpinner = true}) async {
     final target = widget.product.restaurantId.trim().isNotEmpty
         ? widget.product.restaurantId
         : widget.product.restaurantName;
-    final status = await RestaurantHelper.fetchRestaurantOpenStatus(target);
+    final schedule = await RestaurantHelper.fetchRestaurantSchedule(target);
     if (!mounted) return;
+    if (schedule == null) {
+      if (showSpinner) {
+        setState(() => _checkingOpenStatus = false);
+      }
+      return;
+    }
+    final status = schedule.statusAt(AppClockNotifier.instance.value);
     setState(() {
+      _scheduleSnapshot = schedule;
       _isRestaurantOpen = status.isOpen;
       _closedStatusMessage = status.nextChangeText.trim();
       _checkingOpenStatus = false;

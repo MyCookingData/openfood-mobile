@@ -2,6 +2,37 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:openfood_models/openfood_models.dart';
 
+/// Instantané des horaires et du statut manuel d'un restaurant permettant
+/// de réévaluer localement son ouverture lors des changements de minute.
+class RestaurantScheduleSnapshot {
+  final Map<String, dynamic>? openingHours;
+  final String? manualStatus;
+  final bool isHidden;
+
+  const RestaurantScheduleSnapshot({
+    this.openingHours,
+    this.manualStatus,
+    this.isHidden = false,
+  });
+
+  RestaurantOpenStatus statusAt([DateTime? now]) {
+    if (isHidden) {
+      return const RestaurantOpenStatus(
+        isOpen: false,
+        shortStatus: 'Indisponible',
+        detailStatus: 'Restaurant désactivé',
+        nextChangeText: 'Indisponible actuellement',
+        isClosedForDay: true,
+      );
+    }
+    return OpeningHoursHelper.getStatus(
+      openingHours,
+      manualStatus: manualStatus,
+      now: now,
+    );
+  }
+}
+
 /// Utilitaire global pour garantir qu'aucun identifiant technique brut
 /// (ex: NRApFNzTuiywlssVQrqs, hash Firestore, UUID) n'apparaisse aux yeux du client.
 class RestaurantHelper {
@@ -143,19 +174,14 @@ class RestaurantHelper {
     return fallback;
   }
 
-  /// Récupère en direct le statut d'ouverture actuel du restaurant depuis Firestore.
-  static Future<RestaurantOpenStatus> fetchRestaurantOpenStatus(String? restaurantIdOrName) async {
-    const openFallback = RestaurantOpenStatus(
-      isOpen: true,
-      shortStatus: 'Ouvert',
-      detailStatus: 'Ouvert',
-    );
+  /// Récupère en direct la configuration horaire d'un restaurant depuis Firestore.
+  static Future<RestaurantScheduleSnapshot?> fetchRestaurantSchedule(String? restaurantIdOrName) async {
     if (restaurantIdOrName == null || restaurantIdOrName.trim().isEmpty) {
-      return openFallback;
+      return null;
     }
 
     final clean = restaurantIdOrName.split(' · ').first.trim();
-    if (clean.isEmpty) return openFallback;
+    if (clean.isEmpty) return null;
 
     try {
       Map<String, dynamic>? data;
@@ -174,13 +200,7 @@ class RestaurantHelper {
       }
 
       if (data == null || RestaurantModel.isHiddenMap(data)) {
-        return const RestaurantOpenStatus(
-          isOpen: false,
-          shortStatus: 'Indisponible',
-          detailStatus: 'Restaurant désactivé',
-          nextChangeText: 'Indisponible actuellement',
-          isClosedForDay: true,
-        );
+        return const RestaurantScheduleSnapshot(isHidden: true);
       }
 
       Map<String, dynamic>? openingHours;
@@ -188,11 +208,28 @@ class RestaurantHelper {
         openingHours = Map<String, dynamic>.from(data['openingHours'] as Map);
       }
       final manualStatus = data['status']?.toString();
-      return OpeningHoursHelper.getStatus(openingHours, manualStatus: manualStatus);
+      return RestaurantScheduleSnapshot(
+        openingHours: openingHours,
+        manualStatus: manualStatus,
+      );
     } catch (e) {
       debugPrint('Erreur vérification horaires restaurant ($clean): $e');
+      return null;
+    }
+  }
+
+  /// Récupère en direct le statut d'ouverture actuel du restaurant depuis Firestore.
+  static Future<RestaurantOpenStatus> fetchRestaurantOpenStatus(String? restaurantIdOrName) async {
+    const openFallback = RestaurantOpenStatus(
+      isOpen: true,
+      shortStatus: 'Ouvert',
+      detailStatus: 'Ouvert',
+    );
+    final schedule = await fetchRestaurantSchedule(restaurantIdOrName);
+    if (schedule == null) {
       return openFallback;
     }
+    return schedule.statusAt();
   }
 
   /// Formate un message utilisateur clair lorsqu'un restaurant est fermé.

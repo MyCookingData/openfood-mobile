@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
+import '../../main.dart';
 import '../../services/auth_service.dart';
 import '../../utils/ui_feedback.dart';
 import '../legal/legal_viewer_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key});
+  final bool returnToCallerOnClientLogin;
+  const RegisterScreen({
+    super.key,
+    this.returnToCallerOnClientLogin = false,
+  });
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -162,7 +167,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
           context,
           "Compte créé avec succès ! Un e-mail de confirmation vous a été envoyé.",
         );
-        Navigator.pop(context);
+        if (widget.returnToCallerOnClientLogin && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        } else {
+          Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const AuthGate()),
+            (route) => false,
+          );
+        }
       }
     } catch (e) {
       if (mounted) {

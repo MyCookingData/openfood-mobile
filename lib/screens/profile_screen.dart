@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/location_provider.dart';
 import '../providers/cart_provider.dart';
 import '../services/notification_service.dart';
+import '../main.dart';
 import 'address_picker_screen.dart';
 import 'auth/login_screen.dart' as auth_screen;
 import 'legal/legal_viewer_screen.dart';
@@ -917,15 +918,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           onPressed: () async {
                             Provider.of<CartProvider>(context, listen: false)
                                 .clearCart();
-                            final prefs = await SharedPreferences.getInstance();
-                            await prefs.remove('isPhoneValidated');
-                            await prefs.remove('phoneNumber');
-                            NotificationService.instance.stopListening();
-
-                            await FirebaseAuth.instance.signOut();
+                            await _authService.signOut();
                             if (context.mounted) {
                               Navigator.of(context, rootNavigator: true)
-                                  .popUntil((route) => route.isFirst);
+                                  .pushAndRemoveUntil(
+                                MaterialPageRoute(
+                                  builder: (_) => const AuthGate(initialClientIndex: 4),
+                                ),
+                                (route) => false,
+                              );
                             }
                           },
                           icon: const Icon(Icons.logout),

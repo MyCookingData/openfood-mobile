@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../core/theme.dart';
-import '../main_wrapper.dart';
+import '../main.dart';
 
 class OrderSuccessScreen extends StatefulWidget {
   const OrderSuccessScreen({super.key});
@@ -132,7 +132,7 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen> {
                     onPressed: () {
                       Navigator.pushAndRemoveUntil(
                         context,
-                        MaterialPageRoute(builder: (_) => const MainWrapper(initialIndex: 3)),
+                        MaterialPageRoute(builder: (_) => const AuthGate(initialClientIndex: 3)),
                         (route) => false,
                       );
                     },
@@ -153,7 +153,7 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen> {
                     onPressed: () {
                       Navigator.pushAndRemoveUntil(
                         context,
-                        MaterialPageRoute(builder: (_) => const MainWrapper(initialIndex: 0)),
+                        MaterialPageRoute(builder: (_) => const AuthGate(initialClientIndex: 0)),
                         (route) => false,
                       );
                     },

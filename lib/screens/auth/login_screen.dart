@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
+import '../../main.dart';
 import '../../services/auth_service.dart';
 import '../../utils/ui_feedback.dart';
 import 'register_screen.dart';
 import '../legal/legal_viewer_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final bool returnToCallerOnClientLogin;
+  const LoginScreen({
+    super.key,
+    this.returnToCallerOnClientLogin = false,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -40,11 +45,25 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      await _authService.signInWithEmailAndPassword(
+      final user = await _authService.signInWithEmailAndPassword(
         email: email,
         password: pwd,
       );
-      if (mounted) Navigator.pop(context);
+      final role = user != null ? await _authService.getUserRole(user.uid) : null;
+      if (!mounted) return;
+      if (role == UserRole.livreur) {
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const AuthGate()),
+          (route) => false,
+        );
+      } else if (widget.returnToCallerOnClientLogin && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const AuthGate()),
+          (route) => false,
+        );
+      }
     } catch (e) {
       if (mounted) {
         String errorMsg = "Erreur de connexion";
@@ -206,7 +225,15 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 40),
+                if (Navigator.of(context).canPop())
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: IconButton(
+                      icon: const Icon(Icons.arrow_back, color: AppTheme.cream),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                const SizedBox(height: 24),
 
                 // Logo officiel
                 Center(
@@ -369,11 +396,18 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Text("Nouveau ici ? ",
                         style: TextStyle(color: AppTheme.muted)),
                     GestureDetector(
-                      onTap: () {
-                        Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => const RegisterScreen()));
+                      onTap: () async {
+                        final created = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => RegisterScreen(
+                              returnToCallerOnClientLogin: widget.returnToCallerOnClientLogin,
+                            ),
+                          ),
+                        );
+                        if (created == true && mounted && Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop(true);
+                        }
                       },
                       child: const Text("Créer un compte",
                           style: TextStyle(

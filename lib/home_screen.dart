@@ -24,6 +24,7 @@ import 'package:latlong2/latlong.dart';
 import 'screens/explorer_screen.dart';
 import 'screens/filter_modal.dart';
 import 'widgets/home_carousel_widget.dart';
+import 'utils/app_clock_notifier.dart';
 import 'utils/parent_category_icons.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -36,10 +37,21 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   String _restaurantFilter = "Tout";
   final String userEmail = "contact@example.com"; // Mock de l'email client
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _parentCatsStream;
+  late final Stream<Set<String>> _visibleKeysStream;
+  late final Stream<QuerySnapshot> _productsStream;
+  late final Stream<List<Map<String, dynamic>>> _restaurantsStream;
 
   @override
   void initState() {
     super.initState();
+    _parentCatsStream = FirebaseFirestore.instance
+        .collection('settings')
+        .doc(AppParentCategoriesConfig.firestoreDocId)
+        .snapshots();
+    _visibleKeysStream = DatabaseService().getVisibleRestaurantKeys();
+    _productsStream = FirebaseFirestore.instance.collection('products').limit(30).snapshots();
+    _restaurantsStream = DatabaseService().getRestaurants().asBroadcastStream();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final loc = Provider.of<LocationProvider>(context, listen: false);
       if (loc.selectedAddress == null) {
@@ -315,10 +327,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(
                     height: 95,
                     child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                      stream: FirebaseFirestore.instance
-                          .collection('settings')
-                          .doc(AppParentCategoriesConfig.firestoreDocId)
-                          .snapshots(),
+                      stream: _parentCatsStream,
                       builder: (context, snapshot) {
                         final config = (snapshot.hasData && snapshot.data!.exists)
                             ? AppParentCategoriesConfig.fromJson(snapshot.data!.data())
@@ -408,14 +417,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(
                     height: 195,
                     child: StreamBuilder<Set<String>>(
-                      stream: DatabaseService().getVisibleRestaurantKeys(),
+                      stream: _visibleKeysStream,
                       builder: (context, visibleSnap) {
                         if (!visibleSnap.hasData) {
                           return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
                         }
                         final visibleKeys = visibleSnap.data!;
                         return StreamBuilder<QuerySnapshot>(
-                          stream: FirebaseFirestore.instance.collection('products').limit(30).snapshots(),
+                          stream: _productsStream,
                           builder: (context, snapshot) {
                             if (!snapshot.hasData) {
                               return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
@@ -504,24 +513,39 @@ class _HomeScreenState extends State<HomeScreen> {
                         Text("Restaurants",
                             style: AppTheme.titleStyle.copyWith(fontSize: 18)),
                         StreamBuilder<List<Map<String, dynamic>>>(
-                          stream: DatabaseService().getRestaurants(),
+                          stream: _restaurantsStream,
                           builder: (context, snapshot) {
-                            int count = 0;
-                            if (snapshot.hasData) {
-                              var list = snapshot.data!;
-                              if (_restaurantFilter != "Tout") {
-                                list = list.where((r) => r['type'] == _restaurantFilter).toList();
-                              }
-                              count = list.length;
-                            }
-                            return Text(
-                              snapshot.connectionState == ConnectionState.waiting
-                                  ? "..."
-                                  : "$count ouvert${count > 1 ? 's' : ''} près de toi",
-                              style: const TextStyle(
-                                  color: AppTheme.muted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500),
+                            return ValueListenableBuilder<DateTime>(
+                              valueListenable: AppClockNotifier.instance,
+                              builder: (context, now, _) {
+                                int openCount = 0;
+                                if (snapshot.hasData) {
+                                  var list = snapshot.data!;
+                                  if (_restaurantFilter != "Tout") {
+                                    list = list.where((r) => r['type'] == _restaurantFilter).toList();
+                                  }
+                                  openCount = list.where((r) {
+                                    Map<String, dynamic>? oh;
+                                    if (r['openingHours'] is Map) {
+                                      oh = Map<String, dynamic>.from(r['openingHours'] as Map);
+                                    }
+                                    return OpeningHoursHelper.getStatus(
+                                      oh,
+                                      manualStatus: r['status']?.toString(),
+                                      now: now,
+                                    ).isOpen;
+                                  }).length;
+                                }
+                                return Text(
+                                  snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData
+                                      ? "..."
+                                      : "$openCount ouvert${openCount > 1 ? 's' : ''} près de toi",
+                                  style: const TextStyle(
+                                      color: AppTheme.muted,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500),
+                                );
+                              },
                             );
                           },
                         ),
@@ -533,9 +557,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: StreamBuilder<List<Map<String, dynamic>>>(
-                      stream: DatabaseService().getRestaurants(),
+                      stream: _restaurantsStream,
                       builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting) {
+                        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                           return const Padding(
                             padding: EdgeInsets.all(40.0),
                             child: Center(child: CircularProgressIndicator(color: AppTheme.greenXl)),
@@ -578,103 +602,112 @@ class _HomeScreenState extends State<HomeScreen> {
                         final loc = Provider.of<LocationProvider>(context, listen: false);
                         final pricing = Provider.of<CartProvider>(context).pricing;
                         
-                        return Column(
-                          children: restaurants.map((restoData) {
-                            double distanceKm = 0.0;
-                            double deliveryFeeNum = pricing.baseFee;
-                            
-                            if (loc.selectedAddress != null && restoData['lat'] != null && restoData['lng'] != null) {
-                              const distance = Distance();
-                              distanceKm = distance.as(
-                                LengthUnit.Kilometer,
-                                LatLng(loc.selectedAddress!.latitude, loc.selectedAddress!.longitude),
-                                LatLng((restoData['lat'] as num).toDouble(), (restoData['lng'] as num).toDouble())
-                              ).toDouble();
-                              
-                              deliveryFeeNum = pricing.calculateDeliveryFee(distanceKm);
-                            } else if (pricing.surgeEnabled) {
-                              deliveryFeeNum = pricing.calculateDeliveryFee(0.0);
-                            }
-                            
-                            bool isAvailable = deliveryFeeNum >= 0.0;
-                            String deliveryStr = isAvailable ? "${deliveryFeeNum.toStringAsFixed(2).replaceAll('.', ',')}€" : "Indisponible";
-                            String distStr = distanceKm > 0 ? "${distanceKm.toStringAsFixed(1)} km" : (restoData['zone'] ?? "À proximité");
+                        return ValueListenableBuilder<DateTime>(
+                          valueListenable: AppClockNotifier.instance,
+                          builder: (context, now, _) {
+                            return Column(
+                              children: restaurants.map((restoData) {
+                                double distanceKm = 0.0;
+                                double deliveryFeeNum = pricing.baseFee;
+                                
+                                if (loc.selectedAddress != null && restoData['lat'] != null && restoData['lng'] != null) {
+                                  const distance = Distance();
+                                  distanceKm = distance.as(
+                                    LengthUnit.Kilometer,
+                                    LatLng(loc.selectedAddress!.latitude, loc.selectedAddress!.longitude),
+                                    LatLng((restoData['lat'] as num).toDouble(), (restoData['lng'] as num).toDouble())
+                                  ).toDouble();
+                                  
+                                  deliveryFeeNum = pricing.calculateDeliveryFee(distanceKm);
+                                } else if (pricing.surgeEnabled) {
+                                  deliveryFeeNum = pricing.calculateDeliveryFee(0.0);
+                                }
+                                
+                                bool isAvailable = deliveryFeeNum >= 0.0;
+                                String deliveryStr = isAvailable ? "${deliveryFeeNum.toStringAsFixed(2).replaceAll('.', ',')}€" : "Indisponible";
+                                String distStr = distanceKm > 0 ? "${distanceKm.toStringAsFixed(1)} km" : (restoData['zone'] ?? "À proximité");
 
-                            final String restoImg = (restoData['imageUrl'] ?? restoData['image'] ?? restoData['coverImage'] ?? restoData['photoUrl'] ?? '').toString().trim();
-                            final bool hasImage = restoImg.isNotEmpty;
+                                final String restoImg = (restoData['imageUrl'] ?? restoData['image'] ?? restoData['coverImage'] ?? restoData['photoUrl'] ?? '').toString().trim();
+                                final bool hasImage = restoImg.isNotEmpty;
 
-                            Map<String, dynamic>? openingHours;
-                            if (restoData['openingHours'] is Map) {
-                              openingHours = Map<String, dynamic>.from(restoData['openingHours'] as Map);
-                            }
-                            final openStatus = OpeningHoursHelper.getStatus(
-                              openingHours,
-                              manualStatus: restoData['status']?.toString(),
+                                Map<String, dynamic>? openingHours;
+                                if (restoData['openingHours'] is Map) {
+                                  openingHours = Map<String, dynamic>.from(restoData['openingHours'] as Map);
+                                }
+                                final openStatus = OpeningHoursHelper.getStatus(
+                                  openingHours,
+                                  manualStatus: restoData['status']?.toString(),
+                                  now: now,
+                                );
+
+                                String cardStatus;
+                                String cardStatusColor;
+                                if (!isAvailable) {
+                                  cardStatus = "Trop loin";
+                                  cardStatusColor = 'orange';
+                                } else if (openStatus.isOpen) {
+                                  cardStatus = openStatus.detailStatus;
+                                  cardStatusColor = 'green';
+                                } else {
+                                  cardStatus = openStatus.detailStatus;
+                                  cardStatusColor = 'red';
+                                }
+
+                                final rawStartingPrice = restoData['startingPrice'] ?? restoData['minProductPrice'] ?? restoData['minPrice'];
+                                double? startingPriceNum;
+                                if (rawStartingPrice is num) {
+                                  startingPriceNum = rawStartingPrice.toDouble();
+                                } else if (rawStartingPrice is String) {
+                                  final cleaned = rawStartingPrice.replaceAll('€', '').replaceAll(' ', '').replaceAll(',', '.').trim();
+                                  startingPriceNum = double.tryParse(cleaned);
+                                }
+
+                                String priceInfoStr;
+                                if (startingPriceNum != null && startingPriceNum > 0) {
+                                  if (startingPriceNum % 1 == 0) {
+                                    priceInfoStr = "${startingPriceNum.toInt()} €";
+                                  } else {
+                                    priceInfoStr = "${startingPriceNum.toStringAsFixed(2).replaceAll('.', ',')} €";
+                                  }
+                                } else {
+                                  priceInfoStr = "10 €";
+                                }
+
+                                Widget card = RestaurantCard(
+                                  name: restoData['name'] ?? 'Restaurant inconnu',
+                                  emoji: hasImage ? "" : "🍽️",
+                                  status: cardStatus,
+                                  statusColor: cardStatusColor,
+                                  tags: restoData['zone'] != null ? [restoData['zone']] : ["Gourmet"],
+                                  deliveryFee: deliveryStr,
+                                  deliveryTime: isAvailable ? "30 min" : "-",
+                                  distance: distStr,
+                                  priceInfo: priceInfoStr,
+                                  imageUrl: hasImage ? restoImg : null,
+                                  imageGradient: const [Color(0xFF071408), Color(0xFF0F2A16), Color(0xFF1A5030)],
+                                );
+                                
+                                if (!isAvailable) {
+                                  card = Opacity(opacity: 0.5, child: card);
+                                } else if (!openStatus.isOpen) {
+                                  card = Opacity(opacity: 0.78, child: card);
+                                }
+
+                                return KeyedSubtree(
+                                  key: ValueKey('resto_card_${restoData['id']}'),
+                                  child: JuicyWrapper(
+                                    onTap: isAvailable ? () {
+                                      Navigator.push(context, MaterialPageRoute(builder: (context) => RestoScreen(
+                                        restaurantName: restoData['name'] ?? 'Restaurant inconnu',
+                                        restaurantId: restoData['id'] ?? '',
+                                      )));
+                                    } : () {},
+                                    child: card,
+                                  ).animate().fade().slideY(begin: 0.1),
+                                );
+                              }).toList(),
                             );
-
-                            String cardStatus;
-                            String cardStatusColor;
-                            if (!isAvailable) {
-                              cardStatus = "Trop loin";
-                              cardStatusColor = 'orange';
-                            } else if (openStatus.isOpen) {
-                              cardStatus = openStatus.detailStatus;
-                              cardStatusColor = 'green';
-                            } else {
-                              cardStatus = openStatus.detailStatus;
-                              cardStatusColor = 'red';
-                            }
-
-                            final rawStartingPrice = restoData['startingPrice'] ?? restoData['minProductPrice'] ?? restoData['minPrice'];
-                            double? startingPriceNum;
-                            if (rawStartingPrice is num) {
-                              startingPriceNum = rawStartingPrice.toDouble();
-                            } else if (rawStartingPrice is String) {
-                              final cleaned = rawStartingPrice.replaceAll('€', '').replaceAll(' ', '').replaceAll(',', '.').trim();
-                              startingPriceNum = double.tryParse(cleaned);
-                            }
-
-                            String priceInfoStr;
-                            if (startingPriceNum != null && startingPriceNum > 0) {
-                              if (startingPriceNum % 1 == 0) {
-                                priceInfoStr = "${startingPriceNum.toInt()} €";
-                              } else {
-                                priceInfoStr = "${startingPriceNum.toStringAsFixed(2).replaceAll('.', ',')} €";
-                              }
-                            } else {
-                              priceInfoStr = "10 €";
-                            }
-
-                            Widget card = RestaurantCard(
-                              name: restoData['name'] ?? 'Restaurant inconnu',
-                              emoji: hasImage ? "" : "🍽️",
-                              status: cardStatus,
-                              statusColor: cardStatusColor,
-                              tags: restoData['zone'] != null ? [restoData['zone']] : ["Gourmet"],
-                              deliveryFee: deliveryStr,
-                              deliveryTime: isAvailable ? "30 min" : "-",
-                              distance: distStr,
-                              priceInfo: priceInfoStr,
-                              imageUrl: hasImage ? restoImg : null,
-                              imageGradient: const [Color(0xFF071408), Color(0xFF0F2A16), Color(0xFF1A5030)],
-                            );
-                            
-                            if (!isAvailable) {
-                              card = Opacity(opacity: 0.5, child: card);
-                            } else if (!openStatus.isOpen) {
-                              card = Opacity(opacity: 0.78, child: card);
-                            }
-
-                            return JuicyWrapper(
-                              onTap: isAvailable ? () {
-                                Navigator.push(context, MaterialPageRoute(builder: (context) => RestoScreen(
-                                  restaurantName: restoData['name'] ?? 'Restaurant inconnu',
-                                  restaurantId: restoData['id'] ?? '',
-                                )));
-                              } : () {},
-                              child: card,
-                            ).animate().fade().slideY(begin: 0.1);
-                          }).toList(),
+                          },
                         );
                       },
                     ),

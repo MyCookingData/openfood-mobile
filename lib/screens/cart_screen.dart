@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'auth/login_screen.dart';
 import '../services/analytics_service.dart';
+import '../utils/app_clock_notifier.dart';
 import '../utils/restaurant_helper.dart';
 import '../utils/ui_feedback.dart';
 import 'checkout_screen.dart';
@@ -22,11 +23,13 @@ class CartScreen extends StatefulWidget {
 class _CartScreenState extends State<CartScreen> {
   final DateTime _enteredCartAt = DateTime.now();
   RestaurantOpenStatus? _restaurantOpenStatus;
+  RestaurantScheduleSnapshot? _restaurantSchedule;
   bool _isCheckingOpenStatus = false;
 
   @override
   void initState() {
     super.initState();
+    AppClockNotifier.instance.addListener(_onClockTick);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final loc = Provider.of<LocationProvider>(context, listen: false);
       final cart = Provider.of<CartProvider>(context, listen: false);
@@ -39,11 +42,30 @@ class _CartScreenState extends State<CartScreen> {
     });
   }
 
+  void _onClockTick() {
+    final schedule = _restaurantSchedule;
+    if (!mounted || schedule == null) return;
+    final nextStatus = schedule.statusAt(AppClockNotifier.instance.value);
+    final prev = _restaurantOpenStatus;
+    if (prev == null ||
+        prev.isOpen != nextStatus.isOpen ||
+        prev.detailStatus != nextStatus.detailStatus ||
+        prev.nextChangeText != nextStatus.nextChangeText) {
+      setState(() {
+        _restaurantOpenStatus = nextStatus;
+      });
+    }
+  }
+
   Future<void> _refreshRestaurantStatus(String restaurantId) async {
     if (mounted) setState(() => _isCheckingOpenStatus = true);
-    final status = await RestaurantHelper.fetchRestaurantOpenStatus(restaurantId);
+    final schedule = await RestaurantHelper.fetchRestaurantSchedule(restaurantId);
+    if (!mounted) return;
+    final status = schedule?.statusAt(AppClockNotifier.instance.value) ??
+        await RestaurantHelper.fetchRestaurantOpenStatus(restaurantId);
     if (!mounted) return;
     setState(() {
+      _restaurantSchedule = schedule;
       _restaurantOpenStatus = status;
       _isCheckingOpenStatus = false;
     });
@@ -51,6 +73,7 @@ class _CartScreenState extends State<CartScreen> {
 
   @override
   void dispose() {
+    AppClockNotifier.instance.removeListener(_onClockTick);
     super.dispose();
   }
 
@@ -628,7 +651,9 @@ class _CartScreenState extends State<CartScreen> {
               if (FirebaseAuth.instance.currentUser == null) {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
+                  MaterialPageRoute(
+                    builder: (context) => const LoginScreen(returnToCallerOnClientLogin: true),
+                  ),
                 );
                 UiFeedback.showInfo(
                   context,
