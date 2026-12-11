@@ -1932,6 +1932,39 @@ void main() {
         ),
         isTrue,
       );
+
+      // Accent/diacritic folding & matchesProductCategories (category + categoryId fallback)
+      expect(
+        ParentCategoryMatchHelper.normalizeKey('  Boissons Alcoolisées  '),
+        'boissons alcoolisees',
+      );
+      final catAlcool = CategoryModel.fromJson({
+        'id': '0b8HP5u7TCu5tvy2KiMC',
+        'name': 'Boissons Alcoolisées',
+        'parentCategoryIds': ['BOISSONS'],
+      });
+      final boissonsParent = const AppParentCategory(
+        id: 'boissons',
+        name: 'Boissons',
+        iconKey: 'local_drink',
+        order: 5,
+      );
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategories(
+          ['boissons alcoolisees', ''],
+          parent: boissonsParent,
+          allDishCategories: [...dishCats, catAlcool],
+        ),
+        isTrue,
+      );
+      expect(
+        ParentCategoryMatchHelper.matchesProductCategories(
+          ['Autre', '0b8HP5u7TCu5tvy2KiMC'],
+          parent: boissonsParent,
+          allDishCategories: [...dishCats, catAlcool],
+        ),
+        isTrue,
+      );
     });
   });
 

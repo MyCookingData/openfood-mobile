@@ -88,13 +88,29 @@ class ExplorerScreen extends StatelessWidget {
                     }
                     if (isAllMode) return true;
                     final prodCat = (data['category'] ?? '').toString();
-                    return ParentCategoryMatchHelper.matchesProductCategory(
-                      prodCat,
+                    final prodCatId = (data['categoryId'] ?? '').toString();
+                    return ParentCategoryMatchHelper.matchesProductCategories(
+                      [prodCat, prodCatId],
                       parent: parentCategory,
                       fallbackCategoryName: category,
                       allDishCategories: dishCategories,
                     );
                   }).toList();
+
+                  docs.sort((a, b) {
+                    final da = a.data() as Map<String, dynamic>;
+                    final db = b.data() as Map<String, dynamic>;
+                    final bool availA = da['isAvailable'] != false;
+                    final bool availB = db['isAvailable'] != false;
+                    if (availA != availB) return availA ? -1 : 1;
+                    final String restoA = (da['restaurantName'] ?? da['restaurantId'] ?? '').toString().toLowerCase();
+                    final String restoB = (db['restaurantName'] ?? db['restaurantId'] ?? '').toString().toLowerCase();
+                    final int cmpResto = restoA.compareTo(restoB);
+                    if (cmpResto != 0) return cmpResto;
+                    return (da['name'] ?? '').toString().toLowerCase().compareTo(
+                          (db['name'] ?? '').toString().toLowerCase(),
+                        );
+                  });
 
                   if (docs.isEmpty) {
                     return Center(
@@ -104,7 +120,7 @@ class ExplorerScreen extends StatelessWidget {
                           const Icon(Icons.restaurant, color: AppTheme.muted, size: 40),
                           const SizedBox(height: 16),
                           Text(
-                            "Aucun plat trouvé !",
+                            "Aucun plat trouvé dans cette catégorie.",
                             style: AppTheme.titleStyle.copyWith(color: AppTheme.muted, fontSize: 16),
                           ),
                         ],
@@ -112,54 +128,70 @@ class ExplorerScreen extends StatelessWidget {
                     );
                   }
 
-                  return GridView.builder(
-                    padding: const EdgeInsets.all(20),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                      childAspectRatio: 0.82,
-                    ),
-                    itemCount: docs.length,
-                    itemBuilder: (context, index) {
-                      final doc = docs[index];
-                      final data = Map<String, dynamic>.from(doc.data() as Map);
-                      data['id'] = doc.id;
-                      final rId = (data['restaurantId'] ?? '').toString();
-                      if (data['restaurantName'] == null ||
-                          data['restaurantName'].toString().trim().isEmpty ||
-                          RestaurantHelper.isRawId(data['restaurantName'].toString())) {
-                        data['restaurantName'] = RestaurantHelper.cleanRestaurantName(rId);
-                      }
-                      final product = ProductModel.fromJson(data);
-                      final displayResto = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
-                      final priceTTC = product.priceHT * (1 + product.vatRate / 100);
-
-                      return GestureDetector(
-                        onTap: product.isAvailable
-                            ? () {
-                                PersoModal.show(
-                                  context,
-                                  product: product,
-                                  emoji: "",
-                                );
-                              }
-                            : () {},
-                        child: DishCard(
-                          title: product.name,
-                          restaurant: displayResto,
-                          price: priceTTC,
-                          emoji: "",
-                          badgeText: product.badgeText.isNotEmpty ? product.badgeText : "NOUVEAU",
-                          isAvailable: product.isAvailable,
-                          imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
-                          imageUrl: product.image,
-                          onAdd: product.isAvailable
-                              ? () => PersoModal.show(context, product: product, emoji: "")
-                              : null,
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                        child: Text(
+                          "${docs.length} plat${docs.length > 1 ? 's' : ''} disponible${docs.length > 1 ? 's' : ''}",
+                          style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w600),
                         ),
-                      ).animate().fade(duration: 400.ms, delay: (index * 50).ms).slideY(begin: 0.1, curve: Curves.easeOutQuad);
-                    },
+                      ),
+                      Expanded(
+                        child: GridView.builder(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 14,
+                            mainAxisSpacing: 14,
+                            mainAxisExtent: 196,
+                          ),
+                          itemCount: docs.length,
+                          itemBuilder: (context, index) {
+                            final doc = docs[index];
+                            final data = Map<String, dynamic>.from(doc.data() as Map);
+                            data['id'] = doc.id;
+                            final rId = (data['restaurantId'] ?? '').toString();
+                            if (data['restaurantName'] == null ||
+                                data['restaurantName'].toString().trim().isEmpty ||
+                                RestaurantHelper.isRawId(data['restaurantName'].toString())) {
+                              data['restaurantName'] = RestaurantHelper.cleanRestaurantName(rId);
+                            }
+                            final product = ProductModel.fromJson(data);
+                            final displayResto = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
+                            final priceTTC = product.priceHT * (1 + product.vatRate / 100);
+
+                            return GestureDetector(
+                              onTap: product.isAvailable
+                                  ? () {
+                                      PersoModal.show(
+                                        context,
+                                        product: product,
+                                        emoji: "",
+                                      );
+                                    }
+                                  : () {},
+                              child: DishCard(
+                                width: double.infinity,
+                                margin: EdgeInsets.zero,
+                                title: product.name,
+                                restaurant: displayResto,
+                                price: priceTTC,
+                                emoji: "",
+                                badgeText: product.badgeText.isNotEmpty ? product.badgeText : "NOUVEAU",
+                                isAvailable: product.isAvailable,
+                                imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
+                                imageUrl: product.image,
+                                onAdd: product.isAvailable
+                                    ? () => PersoModal.show(context, product: product, emoji: "")
+                                    : null,
+                              ),
+                            ).animate().fade(duration: 280.ms, delay: ((index % 6) * 35).ms).slideY(begin: 0.06, curve: Curves.easeOutQuad);
+                          },
+                        ),
+                      ),
+                    ],
                   );
                 },
               );

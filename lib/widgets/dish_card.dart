@@ -17,6 +17,8 @@ class DishCard extends StatefulWidget {
   final List<Color>? imageGradient;
   final String? imageUrl;
   final VoidCallback? onAdd;
+  final double? width;
+  final EdgeInsetsGeometry? margin;
 
   const DishCard({
     super.key,
@@ -33,6 +35,8 @@ class DishCard extends StatefulWidget {
     this.imageGradient,
     this.imageUrl,
     this.onAdd,
+    this.width = 156,
+    this.margin = const EdgeInsets.only(right: 12),
   });
 
   @override
@@ -52,8 +56,8 @@ class _DishCardState extends State<DishCard> {
   @override
   Widget build(BuildContext context) {
     Widget cardContent = Container(
-      width: 156,
-      margin: const EdgeInsets.only(right: 12),
+      width: widget.width,
+      margin: widget.margin,
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(18),
