@@ -99,10 +99,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               'assets/logo_openfood.png',
                               height: 36,
                               fit: BoxFit.contain,
+                              filterQuality: FilterQuality.high,
                               errorBuilder: (context, error, stackTrace) => Image.asset(
-                                'assets/logo_long.jpg',
+                                'assets/logo_long.png',
                                 height: 36,
                                 fit: BoxFit.contain,
+                                filterQuality: FilterQuality.high,
                               ),
                             ),
                             Row(

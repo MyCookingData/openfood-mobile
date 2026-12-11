@@ -203,6 +203,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     'assets/logo_long.png',
                     height: 48,
                     fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
                     errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
                   ),
                 ),
