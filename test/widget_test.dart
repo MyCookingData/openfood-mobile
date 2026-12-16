@@ -9,6 +9,7 @@ import 'package:openfood_mobile/services/database_service.dart';
 import 'package:openfood_mobile/services/notification_service.dart';
 import 'package:openfood_mobile/services/order_notification_service.dart';
 import 'package:openfood_mobile/utils/app_clock_notifier.dart';
+import 'package:openfood_mobile/utils/cached_tile_provider.dart';
 import 'package:openfood_mobile/utils/carousel_action_handler.dart';
 import 'package:openfood_mobile/utils/opening_hours_helper.dart' as mobile_hours;
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
@@ -2410,6 +2411,32 @@ void main() {
       expect(AuthGate.resolveRoleFromData({'role': 'client'}), UserRole.client);
       expect(AuthGate.resolveRoleFromData(null), UserRole.client);
       expect(AuthGate.resolveRoleFromData(<String, dynamic>{}), UserRole.client);
+    });
+  });
+
+  group('Map Tile Layer Optimization Tests', () {
+    testWidgets('buildOpenFoodTileLayer configures CartoDB CDN, caching, and buffers', (tester) async {
+      late dynamic lightLayer;
+      late dynamic darkLayer;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              lightLayer = buildOpenFoodTileLayer(context, dark: false);
+              darkLayer = buildOpenFoodTileLayer(context, dark: true);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+
+      expect(lightLayer.urlTemplate, contains('basemaps.cartocdn.com/rastertiles/voyager'));
+      expect(darkLayer.urlTemplate, contains('basemaps.cartocdn.com/dark_all'));
+      expect(lightLayer.subdomains, ['a', 'b', 'c', 'd']);
+      expect(lightLayer.keepBuffer, 4);
+      expect(lightLayer.panBuffer, 1);
+      expect(lightLayer.tileProvider, isA<CachedTileProvider>());
+      expect(darkLayer.tileProvider, isA<CachedTileProvider>());
     });
   });
 }
