@@ -143,22 +143,6 @@ class _DishCardState extends State<DishCard> {
                       ),
                     ),
                   ),
-                if (widget.badgeText.isNotEmpty)
-                  Positioned(
-                    bottom: 7,
-                    left: 7,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: widget.badgeText.contains("NOUVEAU") ? AppTheme.green : AppTheme.redL.withValues(alpha: 0.88),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        widget.badgeText,
-                        style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.3),
-                      ),
-                    ),
-                  ),
                 Positioned(
                   top: 7,
                   right: 7,

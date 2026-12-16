@@ -459,11 +459,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 final product = ProductModel.fromJson(data);
                                 final displayRestoName = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
                                 final menuTypes = RestaurantHelper.getMenuTypes(rId);
-                                final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(product, menuTypes);
                                 final displayPriceTTC = ProductMenuHelper.resolveDisplayPriceTTC(product, menuTypes);
-                                final resolvedBadge = product.badgeText.isNotEmpty
-                                    ? product.badgeText
-                                    : (isMenuOnly ? "MENU" : "NOUVEAU");
 
                                 return JuicyWrapper(
                                   onTap: product.isAvailable
@@ -479,7 +475,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                     restaurant: displayRestoName,
                                     price: displayPriceTTC,
                                     emoji: "",
-                                    badgeText: resolvedBadge,
                                     isAvailable: product.isAvailable,
                                     imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
                                     imageUrl: product.image,

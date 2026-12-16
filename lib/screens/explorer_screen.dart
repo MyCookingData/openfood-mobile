@@ -161,11 +161,7 @@ class ExplorerScreen extends StatelessWidget {
                             final product = ProductModel.fromJson(data);
                             final displayResto = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
                             final menuTypes = RestaurantHelper.getMenuTypes(rId);
-                            final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(product, menuTypes);
                             final priceTTC = ProductMenuHelper.resolveDisplayPriceTTC(product, menuTypes);
-                            final resolvedBadge = product.badgeText.isNotEmpty
-                                ? product.badgeText
-                                : (isMenuOnly ? "MENU" : "NOUVEAU");
 
                             return GestureDetector(
                               onTap: product.isAvailable
@@ -185,7 +181,6 @@ class ExplorerScreen extends StatelessWidget {
                                 restaurant: displayResto,
                                 price: priceTTC,
                                 emoji: "",
-                                badgeText: resolvedBadge,
                                 isAvailable: product.isAvailable,
                                 imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
                                 imageUrl: product.image,

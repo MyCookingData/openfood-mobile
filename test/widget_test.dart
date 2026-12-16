@@ -13,6 +13,9 @@ import 'package:openfood_mobile/utils/cached_tile_provider.dart';
 import 'package:openfood_mobile/utils/carousel_action_handler.dart';
 import 'package:openfood_mobile/utils/opening_hours_helper.dart' as mobile_hours;
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
+import 'package:openfood_mobile/widgets/bestseller_card.dart';
+import 'package:openfood_mobile/widgets/dish_card.dart';
+import 'package:openfood_mobile/widgets/product_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -2437,6 +2440,56 @@ void main() {
       expect(lightLayer.panBuffer, 1);
       expect(lightLayer.tileProvider, isA<CachedTileProvider>());
       expect(darkLayer.tileProvider, isA<CachedTileProvider>());
+    });
+  });
+
+  group('Product Cards Badge Removal Tests', () {
+    testWidgets('DishCard, BestsellerCard, and ProductTile do not render product badges', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  DishCard(
+                    title: 'Burger Créole',
+                    restaurant: 'Le Grill',
+                    price: 12.50,
+                    emoji: '',
+                    badgeText: 'NOUVEAU',
+                  ),
+                  BestsellerCard(
+                    title: 'Colombo de Poulet',
+                    description: 'Riz et haricots rouges',
+                    price: 14.00,
+                    imageGradient: const [Color(0xFF071408), Color(0xFF1A4020)],
+                    badgeText: 'BESTSELLER',
+                    onAdd: () {},
+                    onTap: () {},
+                  ),
+                  ProductTile(
+                    title: 'Accras de Morue',
+                    description: '6 pièces maison',
+                    price: 6.50,
+                    emoji: '',
+                    imageGradient: const [Color(0xFF0A1A0D), Color(0xFF1A3A20)],
+                    tag: 'POPULAIRE',
+                    onTap: () {},
+                    onAdd: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Burger Créole'), findsOneWidget);
+      expect(find.text('Colombo de Poulet'), findsOneWidget);
+      expect(find.text('Accras de Morue'), findsOneWidget);
+      expect(find.text('NOUVEAU'), findsNothing);
+      expect(find.text('BESTSELLER'), findsNothing);
+      expect(find.text('POPULAIRE'), findsNothing);
     });
   });
 }

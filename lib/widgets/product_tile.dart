@@ -146,17 +146,6 @@ class ProductTile extends StatelessWidget {
                         "${price.toStringAsFixed(2).replaceAll('.', ',')}€",
                         style: const TextStyle(color: AppTheme.greenXl, fontSize: 14, fontWeight: FontWeight.w800),
                       ),
-                      if (tag != null) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.surface2,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(tag!, style: const TextStyle(color: AppTheme.muted2, fontSize: 10)),
-                        ),
-                      ],
                     ],
                   ),
                 ],

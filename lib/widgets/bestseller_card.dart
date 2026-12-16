@@ -105,22 +105,6 @@ class _BestsellerCardState extends State<BestsellerCard> {
                     )
                   else
                     const Center(child: Icon(Icons.restaurant, color: AppTheme.muted2, size: 40)),
-                  if (widget.badgeText != null)
-                    Positioned(
-                      top: 10,
-                      left: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF080D09).withValues(alpha: 0.72),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          widget.badgeText!,
-                          style: const TextStyle(color: AppTheme.gold, fontSize: 10, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
                   if (widget.stockWarn != null)
                     Positioned(
                       top: 10,
@@ -187,23 +171,30 @@ class _BestsellerCardState extends State<BestsellerCard> {
                    Row(
                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                      children: [
-                       Text(
-                         "${widget.price.toStringAsFixed(2).replaceAll('.', ',')}€",
-                         style: const TextStyle(color: AppTheme.greenXl, fontSize: 16, fontWeight: FontWeight.w800),
-                       ),
-                       GestureDetector(
-                         onTap: widget.onAdd,
-                         child: Container(
-                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                           decoration: BoxDecoration(
-                             color: widget.isRestaurantOpen ? AppTheme.green : AppTheme.surface3,
-                             border: widget.isRestaurantOpen ? null : Border.all(color: AppTheme.border2),
-                             borderRadius: BorderRadius.circular(999),
+                       Flexible(
+                         child: FittedBox(
+                           fit: BoxFit.scaleDown,
+                           alignment: Alignment.centerLeft,
+                           child: Text(
+                             "${widget.price.toStringAsFixed(2).replaceAll('.', ',')}€",
+                             style: const TextStyle(color: AppTheme.greenXl, fontSize: 16, fontWeight: FontWeight.w800),
                            ),
-                           child: Row(
-                             mainAxisSize: MainAxisSize.min,
-                             children: [
-                               Text(
+                         ),
+                       ),
+                       const SizedBox(width: 8),
+                       Flexible(
+                         child: GestureDetector(
+                           onTap: widget.onAdd,
+                           child: Container(
+                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                             decoration: BoxDecoration(
+                               color: widget.isRestaurantOpen ? AppTheme.green : AppTheme.surface3,
+                               border: widget.isRestaurantOpen ? null : Border.all(color: AppTheme.border2),
+                               borderRadius: BorderRadius.circular(999),
+                             ),
+                             child: FittedBox(
+                               fit: BoxFit.scaleDown,
+                               child: Text(
                                  widget.isRestaurantOpen ? "+ Ajouter" : "Fermé",
                                  style: TextStyle(
                                    color: widget.isRestaurantOpen ? Colors.white : AppTheme.muted,
@@ -211,7 +202,7 @@ class _BestsellerCardState extends State<BestsellerCard> {
                                    fontWeight: FontWeight.w700,
                                  ),
                                ),
-                             ],
+                             ),
                            ),
                          ),
                        ),
