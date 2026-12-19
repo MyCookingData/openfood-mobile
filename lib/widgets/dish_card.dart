@@ -123,26 +123,6 @@ class _DishCardState extends State<DishCard> {
                     color: AppTheme.surface3,
                     child: const Center(child: Icon(Icons.restaurant, color: AppTheme.muted2, size: 36)),
                   ),
-                if (widget.isSponsored)
-                  Positioned(
-                    top: 7,
-                    left: 7,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF080D09).withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.star, color: AppTheme.gold, size: 10),
-                          SizedBox(width: 3),
-                          Text("Sponsorisé", style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w500)),
-                        ],
-                      ),
-                    ),
-                  ),
                 Positioned(
                   top: 7,
                   right: 7,
@@ -175,25 +155,6 @@ class _DishCardState extends State<DishCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (widget.tonFavori)
-                  RichText(
-                    text: const TextSpan(
-                       style: TextStyle(fontSize: 10, color: AppTheme.muted),
-                       children: [
-                         TextSpan(text: "Ton favori", style: TextStyle(color: AppTheme.greenXl, fontWeight: FontWeight.bold)),
-                       ]
-                    )
-                  )
-                else if (widget.peopleOrdered.isNotEmpty)
-                  RichText(
-                    text: TextSpan(
-                      style: const TextStyle(fontSize: 10, color: AppTheme.muted),
-                      children: [
-                        TextSpan(text: widget.peopleOrdered, style: const TextStyle(color: AppTheme.greenXl, fontWeight: FontWeight.bold)),
-                        const TextSpan(text: " ont commandé"),
-                      ],
-                    ),
-                  ),
                 const SizedBox(height: 2),
                 Text(
                   widget.title,

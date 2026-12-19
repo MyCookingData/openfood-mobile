@@ -2457,6 +2457,9 @@ void main() {
                     price: 12.50,
                     emoji: '',
                     badgeText: 'NOUVEAU',
+                    isSponsored: true,
+                    tonFavori: true,
+                    peopleOrdered: '12',
                   ),
                   BestsellerCard(
                     title: 'Colombo de Poulet',
@@ -2490,6 +2493,8 @@ void main() {
       expect(find.text('NOUVEAU'), findsNothing);
       expect(find.text('BESTSELLER'), findsNothing);
       expect(find.text('POPULAIRE'), findsNothing);
+      expect(find.text('Sponsorisé'), findsNothing);
+      expect(find.text('Ton favori'), findsNothing);
     });
   });
 }

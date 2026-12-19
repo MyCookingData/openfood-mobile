@@ -97,7 +97,7 @@ class SeedService {
         category: 'Plat',
         image:
             'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?q=80&w=800',
-        badgeText: '🔥 Bestseller',
+        badgeText: '',
         isAvailable: true,
         modifierGroups: [
           ProductModifierGroup(
@@ -178,7 +178,7 @@ class SeedService {
         category: 'Plat',
         image:
             'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?q=80&w=800',
-        badgeText: 'Authentique',
+        badgeText: '',
         isAvailable: true,
         modifierGroups: [],
       );
