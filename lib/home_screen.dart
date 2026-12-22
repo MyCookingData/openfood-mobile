@@ -587,21 +587,50 @@ class _HomeScreenState extends State<HomeScreen> {
                           );
                         }
 
-                        var restaurants = snapshot.data!;
-                        
+                        var restaurants = List<Map<String, dynamic>>.from(snapshot.data!);
+
                         // Filtrage par type
                         if (_restaurantFilter != "Tout") {
                           restaurants = restaurants.where((r) => r['type'] == _restaurantFilter).toList();
                         }
-                        
+
                         final loc = Provider.of<LocationProvider>(context, listen: false);
                         final pricing = Provider.of<CartProvider>(context).pricing;
-                        
+
                         return ValueListenableBuilder<DateTime>(
                           valueListenable: AppClockNotifier.instance,
                           builder: (context, now, _) {
+                            final sortedRestaurants = List<Map<String, dynamic>>.from(restaurants);
+                            sortedRestaurants.sort((a, b) {
+                              final openA = OpeningHoursHelper.getStatus(
+                                a['openingHours'] is Map ? Map<String, dynamic>.from(a['openingHours'] as Map) : null,
+                                manualStatus: a['status']?.toString(),
+                                now: now,
+                              ).isOpen;
+                              final openB = OpeningHoursHelper.getStatus(
+                                b['openingHours'] is Map ? Map<String, dynamic>.from(b['openingHours'] as Map) : null,
+                                manualStatus: b['status']?.toString(),
+                                now: now,
+                              ).isOpen;
+                              if (openA != openB) return openA ? -1 : 1;
+
+                              final modelA = RestaurantModel.fromJson(a);
+                              final modelB = RestaurantModel.fromJson(b);
+                              final prioA = modelA.effectiveHighlightPriorityAt(now);
+                              final prioB = modelB.effectiveHighlightPriorityAt(now);
+                              if (prioA != prioB) return prioB.compareTo(prioA);
+
+                              final featA = modelA.effectiveFeaturedInAppAt(now);
+                              final featB = modelB.effectiveFeaturedInAppAt(now);
+                              if (featA != featB) return featA ? -1 : 1;
+
+                              return (a['name'] ?? '').toString().toLowerCase().compareTo(
+                                    (b['name'] ?? '').toString().toLowerCase(),
+                                  );
+                            });
+
                             return Column(
-                              children: restaurants.map((restoData) {
+                              children: sortedRestaurants.map((restoData) {
                                 double distanceKm = 0.0;
                                 double deliveryFeeNum = pricing.baseFee;
                                 
