@@ -4,6 +4,7 @@ import 'package:openfood_models/openfood_models.dart';
 import 'package:provider/provider.dart';
 import '../core/theme.dart';
 import '../providers/cart_provider.dart';
+import '../services/brevo_events_service.dart';
 import '../services/order_email_service.dart';
 import '../utils/string_extensions.dart';
 import '../utils/ui_feedback.dart';
@@ -90,6 +91,36 @@ class OrderDetailScreen extends StatefulWidget {
 
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _sendingInvoice = false;
+  int _selectedMealRating = 5;
+  int _selectedDriverRating = 5;
+  bool _submittingReview = false;
+  final _reviewCommentCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _reviewCommentCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitReview(OrderModel order, bool isClickAndCollect) async {
+    setState(() => _submittingReview = true);
+    try {
+      final hasDriver = !isClickAndCollect && order.hasAssignedDriver;
+      await BrevoEventsService.submitOrderReview(
+        orderId: order.id,
+        rating: _selectedMealRating,
+        driverRating: hasDriver ? _selectedDriverRating : null,
+        comment: _reviewCommentCtrl.text,
+      );
+      if (!mounted) return;
+      UiFeedback.showSuccess(context, 'Merci pour votre avis !');
+    } catch (e) {
+      if (!mounted) return;
+      UiFeedback.showError(context, e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _submittingReview = false);
+    }
+  }
 
   String _fmtEur(double amount) => '${amount.toStringAsFixed(2).replaceAll('.', ',')} €';
 
@@ -473,7 +504,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ),
               const SizedBox(height: 20),
 
-              // 5. Actions
+              // 5. Notation & Avis client (commandes livrées)
+              if (isDelivered) ...[
+                _buildReviewCard(order, isClickAndCollect),
+                const SizedBox(height: 14),
+              ],
+
+              // 6. Actions
               if (isDelivered) ...[
                 OutlinedButton.icon(
                   onPressed: _sendingInvoice ? null : () => _resendInvoiceEmail(order),
@@ -511,6 +548,146 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildReviewCard(OrderModel order, bool isClickAndCollect) {
+    final alreadyRated = order.clientRating != null && order.clientRating! >= 1;
+    final hasDriver = !isClickAndCollect && order.hasAssignedDriver;
+
+    Widget starRow(int value, ValueChanged<int>? onChanged) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(5, (i) {
+          final starNum = i + 1;
+          final active = starNum <= value;
+          return IconButton(
+            onPressed: onChanged == null ? null : () => onChanged(starNum),
+            icon: Icon(
+              active ? Icons.star_rounded : Icons.star_outline_rounded,
+              color: active ? AppTheme.gold : AppTheme.muted2,
+              size: 30,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            constraints: const BoxConstraints(),
+          );
+        }),
+      );
+    }
+
+    if (alreadyRated) {
+      return _buildCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.check_circle, color: AppTheme.greenXl, size: 18),
+                SizedBox(width: 8),
+                Text(
+                  'Avis enregistré — merci !',
+                  style: TextStyle(color: AppTheme.greenXl, fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Repas / Restaurant', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
+                Text('${order.clientRating} / 5 ⭐', style: const TextStyle(color: AppTheme.cream, fontWeight: FontWeight.w700)),
+              ],
+            ),
+            if (order.driverRating != null) ...[
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Livreur', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
+                  Text('${order.driverRating} / 5 ⭐', style: const TextStyle(color: AppTheme.cream, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ],
+            if ((order.reviewComment ?? '').trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                '"${order.reviewComment!.trim()}"',
+                style: const TextStyle(color: AppTheme.muted, fontSize: 12.5, fontStyle: FontStyle.italic),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return _buildCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'NOTER MA COMMANDE',
+            style: TextStyle(color: AppTheme.muted2, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.8),
+          ),
+          const SizedBox(height: 10),
+          const Text('Repas & Restaurant', style: TextStyle(color: AppTheme.cream, fontSize: 13.5, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          starRow(_selectedMealRating, (v) => setState(() => _selectedMealRating = v)),
+          if (hasDriver) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Livreur${(order.driverName ?? '').trim().isNotEmpty ? ' (${order.driverName!.trim()})' : ''}',
+              style: const TextStyle(color: AppTheme.cream, fontSize: 13.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            starRow(_selectedDriverRating, (v) => setState(() => _selectedDriverRating = v)),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reviewCommentCtrl,
+            maxLines: 2,
+            maxLength: 500,
+            style: const TextStyle(color: AppTheme.cream, fontSize: 13),
+            decoration: InputDecoration(
+              hintText: 'Votre commentaire (optionnel)',
+              hintStyle: const TextStyle(color: AppTheme.muted2, fontSize: 12.5),
+              filled: true,
+              fillColor: AppTheme.surface3,
+              counterStyle: const TextStyle(color: AppTheme.muted2, fontSize: 10.5),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppTheme.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppTheme.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppTheme.greenXl),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _submittingReview ? null : () => _submitReview(order, isClickAndCollect),
+              icon: _submittingReview
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.star_rounded, color: Colors.white, size: 18),
+              label: Text(
+                _submittingReview ? 'Envoi...' : 'Envoyer mon avis',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.green,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

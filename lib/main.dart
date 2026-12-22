@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -8,6 +9,7 @@ import 'core/theme.dart';
 import 'main_wrapper.dart';
 import 'screens/livreur/livreur_home_screen.dart';
 import 'services/auth_service.dart';
+import 'services/brevo_events_service.dart';
 import 'services/notification_service.dart';
 
 import 'firebase_options.dart';
@@ -104,6 +106,7 @@ class _AuthGateState extends State<AuthGate> {
   String? _watchedUid;
   Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
   UserRole? _lastRenderedRole;
+  String? _appOpenedTrackedUid;
 
   @override
   void initState() {
@@ -154,11 +157,17 @@ class _AuthGateState extends State<AuthGate> {
         if (user == null) {
           _watchedUid = null;
           _userDocStream = null;
+          _appOpenedTrackedUid = null;
           _handleRoleRendered(UserRole.client);
           return MainWrapper(
             key: const ValueKey('client_guest'),
             initialIndex: widget.initialClientIndex,
           );
+        }
+
+        if (_appOpenedTrackedUid != user.uid) {
+          _appOpenedTrackedUid = user.uid;
+          unawaited(BrevoEventsService.trackAppOpened());
         }
 
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
