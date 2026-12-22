@@ -21,7 +21,8 @@ class HomeCarouselWidget extends StatefulWidget {
   State<HomeCarouselWidget> createState() => _HomeCarouselWidgetState();
 }
 
-class _HomeCarouselWidgetState extends State<HomeCarouselWidget> {
+class _HomeCarouselWidgetState extends State<HomeCarouselWidget>
+    with WidgetsBindingObserver {
   final PageController _pageController = PageController(viewportFraction: 0.95);
   int _currentIndex = 0;
   List<CarouselModel>? _carousels;
@@ -30,10 +31,18 @@ class _HomeCarouselWidgetState extends State<HomeCarouselWidget> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadCarousels();
   }
 
-  Future<void> _loadCarousels() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadCarousels(silent: _carousels != null);
+    }
+  }
+
+  Future<void> _loadCarousels({bool silent = false}) async {
     try {
       final carousels = await CarouselService().getValidCarousels(
         placement: widget.placement,
@@ -42,11 +51,16 @@ class _HomeCarouselWidgetState extends State<HomeCarouselWidget> {
       if (mounted) {
         setState(() {
           _carousels = carousels;
-          _isLoading = false;
+          if (carousels.isEmpty) {
+            _currentIndex = 0;
+          } else if (_currentIndex >= carousels.length) {
+            _currentIndex = carousels.length - 1;
+          }
+          if (!silent) _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !silent) {
         setState(() => _isLoading = false);
       }
     }
@@ -54,6 +68,7 @@ class _HomeCarouselWidgetState extends State<HomeCarouselWidget> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     super.dispose();
   }

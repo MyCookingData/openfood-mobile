@@ -36,36 +36,16 @@ class CarouselService {
     return validCarousels;
   }
 
-  Future<bool> _isValidForCurrentUser(CarouselModel carousel) async {
-    final now = DateTime.now();
-
-    // 1. Validation du jour de la semaine
-    if (carousel.validDaysOfWeek != null && carousel.validDaysOfWeek!.isNotEmpty) {
-      if (!carousel.validDaysOfWeek!.contains(now.weekday)) {
-        return false;
-      }
+  Future<bool> _isValidForCurrentUser(
+    CarouselModel carousel, {
+    DateTime? now,
+  }) async {
+    // 1. Validation temporelle (actif, plage de dates incluse, jours & créneau horaire)
+    if (!carousel.isWithinSchedule(now)) {
+      return false;
     }
 
-    // 2. Validation de l'heure
-    if (carousel.validTimeStart != null && carousel.validTimeEnd != null) {
-      final startParts = carousel.validTimeStart!.split(':');
-      final endParts = carousel.validTimeEnd!.split(':');
-      
-      final startHour = int.parse(startParts[0]);
-      final startMin = int.parse(startParts[1]);
-      final endHour = int.parse(endParts[0]);
-      final endMin = int.parse(endParts[1]);
-
-      final currentTime = now.hour * 60 + now.minute;
-      final startTime = startHour * 60 + startMin;
-      final endTime = endHour * 60 + endMin;
-
-      if (currentTime < startTime || currentTime > endTime) {
-        return false;
-      }
-    }
-
-    // 3. Validation de l'historique utilisateur (Commandes / Dépenses)
+    // 2. Validation de l'historique utilisateur (Commandes / Dépenses)
     final needsHistoryCheck = carousel.minOrders != null || 
                               carousel.maxOrders != null || 
                               carousel.minTotalSpent != null || 
