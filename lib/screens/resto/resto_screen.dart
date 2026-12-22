@@ -693,14 +693,42 @@ class _RestoScreenState extends State<RestoScreen> {
                             );
                           }
 
-                          final List<QueryDocumentSnapshot> orderedDocs = [
-                            for (final cat in rawCategories) ...byCategory[cat]!,
-                          ];
-                          final List<QueryDocumentSnapshot> bestsellers =
-                              orderedDocs.take(min(3, orderedDocs.length)).toList();
+                          ProductModel docToProduct(QueryDocumentSnapshot doc) {
+                            final data = Map<String, dynamic>.from(doc.data() as Map);
+                            data['id'] = doc.id;
+                            data['restaurantId'] = restaurantId;
+                            if (data['restaurantName'] == null ||
+                                data['restaurantName'].toString().trim().isEmpty ||
+                                RestaurantHelper.isRawId(data['restaurantName'].toString())) {
+                              data['restaurantName'] = actualRestoName;
+                            }
+                            return ProductModel.fromJson(data);
+                          }
+
+                          final Map<String, List<ProductModel>> productsByCategory = {
+                            for (final cat in rawCategories)
+                              cat: ProductBadgeHelper.deduplicateProducts(
+                                byCategory[cat]!.map(docToProduct),
+                              ),
+                          };
+
+                          final List<ProductModel> allDeduplicatedProducts =
+                              ProductBadgeHelper.deduplicateProducts([
+                            for (final cat in rawCategories) ...productsByCategory[cat]!,
+                          ]);
+
+                          final List<ProductModel> featuredProducts = allDeduplicatedProducts
+                              .where((p) => p.isFeatured && p.isAvailable)
+                              .toList()
+                            ..sort((a, b) {
+                              final oa = a.featuredOrder ?? 999999;
+                              final ob = b.featuredOrder ?? 999999;
+                              if (oa != ob) return oa.compareTo(ob);
+                              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+                            });
 
                           _navCategories = [];
-                          if (bestsellers.isNotEmpty) _navCategories.add("Bestsellers");
+                          if (featuredProducts.isNotEmpty) _navCategories.add("À la une");
                           for (var c in rawCategories) {
                             _navCategories.add(c);
                           }
@@ -718,7 +746,7 @@ class _RestoScreenState extends State<RestoScreen> {
               }
 
 
-              if (bestsellers.isNotEmpty) {
+              if (featuredProducts.isNotEmpty) {
                 _categoryListIndices.add(listItems.length);
                 listItems.add(
                   Padding(
@@ -726,8 +754,8 @@ class _RestoScreenState extends State<RestoScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text("Bestsellers", style: AppTheme.titleStyle.copyWith(fontSize: 17)),
-                        const Text("Les plus commandés", style: TextStyle(color: AppTheme.muted, fontSize: 12)),
+                        Text("À la une", style: AppTheme.titleStyle.copyWith(fontSize: 17)),
+                        const Text("Sélection du chef", style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                       ],
                     ),
                   ),
@@ -740,14 +768,7 @@ class _RestoScreenState extends State<RestoScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
-                      children: bestsellers.map((doc) {
-                        final data = Map<String, dynamic>.from(doc.data() as Map);
-                        data['id'] = doc.id;
-                        data['restaurantId'] = restaurantId;
-                        if (data['restaurantName'] == null || data['restaurantName'].toString().trim().isEmpty || RestaurantHelper.isRawId(data['restaurantName'].toString())) {
-                          data['restaurantName'] = actualRestoName;
-                        }
-                        final product = ProductModel.fromJson(data);
+                      children: featuredProducts.map((product) {
                         final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(
                           product,
                           restaurantMenuTypes,
@@ -756,7 +777,7 @@ class _RestoScreenState extends State<RestoScreen> {
                           product,
                           restaurantMenuTypes,
                         );
-                        final rawDesc = (data['description'] ?? '').toString();
+                        final rawDesc = product.description;
                         final displayDesc = (isMenuOnly &&
                                 !rawDesc.toLowerCase().contains('menu'))
                             ? (rawDesc.trim().isNotEmpty
@@ -765,10 +786,13 @@ class _RestoScreenState extends State<RestoScreen> {
                             : rawDesc;
 
                         return BestsellerCard(
-                          title: data['name'] ?? 'Inconnu',
+                          title: product.name,
                           description: displayDesc,
                           price: displayPrice,
                           imageUrl: product.image,
+                          badgeText: product.badgeText,
+                          badgeColorHex: product.badgeColorHex,
+                          badgeTextColorHex: product.badgeTextColorHex,
                           isRestaurantOpen: openStatus.isOpen,
                           imageGradient: const [Color(0xFF071408), Color(0xFF1A4020)],
                           onTap: () {
@@ -812,7 +836,7 @@ class _RestoScreenState extends State<RestoScreen> {
 
               for (var category in rawCategories) {
                 _categoryListIndices.add(listItems.length);
-                final items = byCategory[category]!;
+                final items = productsByCategory[category]!;
                 
                 listItems.add(const SizedBox(height: 24));
                 listItems.add(
@@ -826,14 +850,7 @@ class _RestoScreenState extends State<RestoScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Column(
-                      children: items.map((doc) {
-                        final data = Map<String, dynamic>.from(doc.data() as Map);
-                        data['id'] = doc.id;
-                        data['restaurantId'] = restaurantId;
-                        if (data['restaurantName'] == null || data['restaurantName'].toString().trim().isEmpty || RestaurantHelper.isRawId(data['restaurantName'].toString())) {
-                          data['restaurantName'] = actualRestoName;
-                        }
-                        final product = ProductModel.fromJson(data);
+                      children: items.map((product) {
                         final isMenuOnly = ProductMenuHelper.isEffectivelyMenuOnly(
                           product,
                           restaurantMenuTypes,
@@ -842,7 +859,7 @@ class _RestoScreenState extends State<RestoScreen> {
                           product,
                           restaurantMenuTypes,
                         );
-                        final rawDesc = (data['description'] ?? '').toString();
+                        final rawDesc = product.description;
                         final displayDesc = (isMenuOnly &&
                                 !rawDesc.toLowerCase().contains('menu'))
                             ? (rawDesc.trim().isNotEmpty
@@ -851,10 +868,13 @@ class _RestoScreenState extends State<RestoScreen> {
                             : rawDesc;
 
                         return ProductTile(
-                          title: data['name'] ?? 'Inconnu',
+                          title: product.name,
                           description: displayDesc,
                           price: displayPrice,
                           emoji: "",
+                          badgeText: product.badgeText,
+                          badgeColorHex: product.badgeColorHex,
+                          badgeTextColorHex: product.badgeTextColorHex,
                           isAvailable: product.isAvailable,
                           isRestaurantOpen: openStatus.isOpen,
                           imageGradient: const [Color(0xFF0A1A0D), Color(0xFF1A3A20)],

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:openfood_models/openfood_models.dart';
 import '../../core/theme.dart';
 import '../../main.dart';
 import '../../services/auth_service.dart';
+import '../../services/referral_service.dart';
 import '../../utils/ui_feedback.dart';
 import '../legal/legal_viewer_screen.dart';
 
@@ -23,6 +25,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
+  final _referralCodeCtrl = TextEditingController();
   final _authService = AuthService();
 
   bool _isLoading = false;
@@ -37,6 +40,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _phoneCtrl.dispose();
     _emailCtrl.dispose();
     _pwdCtrl.dispose();
+    _referralCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -163,10 +167,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
 
       if (user != null && mounted) {
-        UiFeedback.showSuccess(
-          context,
-          "Compte créé avec succès ! Un e-mail de confirmation vous a été envoyé.",
-        );
+        final rawReferral = _referralCodeCtrl.text.trim();
+        String? referralWarning;
+        if (rawReferral.isNotEmpty) {
+          try {
+            await ReferralService.applyReferralCode(rawReferral);
+          } catch (refErr) {
+            referralWarning = refErr.toString().replaceFirst('Exception: ', '').trim();
+          }
+        }
+        if (!mounted) return;
+        if (referralWarning != null && referralWarning.isNotEmpty) {
+          UiFeedback.showWarning(
+            context,
+            "Compte créé ! Code parrain non appliqué ($referralWarning). Vous pouvez le saisir dans Profil > Parrainage.",
+            duration: const Duration(seconds: 6),
+          );
+        } else {
+          UiFeedback.showSuccess(
+            context,
+            rawReferral.isNotEmpty
+                ? "Compte créé et parrainage enregistré !"
+                : "Compte créé avec succès ! Un e-mail de confirmation vous a été envoyé.",
+          );
+        }
         if (widget.returnToCallerOnClientLogin && Navigator.of(context).canPop()) {
           Navigator.of(context).pop(true);
         } else {
@@ -441,7 +465,39 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   },
                 ),
 
-                const SizedBox(height: 48),
+                StreamBuilder<ReferralConfigModel>(
+                  stream: ReferralService.watchConfig(),
+                  builder: (context, snapshot) {
+                    final cfg = snapshot.data ?? ReferralConfigModel.defaults;
+                    if (!cfg.isEnabled) return const SizedBox.shrink();
+                    final minStr = ReferralConfigModel.formatAmountFr(cfg.minPurchaseAmount);
+                    final rewardStr = ReferralConfigModel.formatAmountFr(cfg.rewardVoucherAmount);
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildInputLabel("Code de parrainage (optionnel)"),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: _referralCodeCtrl,
+                            textCapitalization: TextCapitalization.characters,
+                            style: const TextStyle(color: AppTheme.cream, fontWeight: FontWeight.w600),
+                            decoration: _buildInputDecoration(
+                              hint: "Ex : OF-MAR4K9",
+                              icon: Icons.card_giftcard_rounded,
+                            ).copyWith(
+                              helperText: "Dès $minStr d'achat, votre parrain reçoit $rewardStr.",
+                              helperStyle: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 40),
 
                 // Bouton
                 GestureDetector(

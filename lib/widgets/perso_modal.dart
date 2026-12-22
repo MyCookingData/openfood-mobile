@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -86,9 +87,11 @@ class _PersoModalState extends State<PersoModal> {
   late bool _checkingOpenStatus;
   late String _closedStatusMessage;
   RestaurantScheduleSnapshot? _scheduleSnapshot;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _restaurantSub;
 
   @override
   void dispose() {
+    _restaurantSub?.cancel();
     AppClockNotifier.instance.removeListener(_onClockTick);
     _scrollController.dispose();
     super.dispose();
@@ -137,13 +140,19 @@ class _PersoModalState extends State<PersoModal> {
       final cached = RestaurantHelper.getMenuTypes(widget.product.restaurantId);
       if (cached.isNotEmpty) {
         _menuTypes = cached;
-      } else if (widget.product.menuConfigs.any((c) => c.enabled) &&
-          widget.product.restaurantId.trim().isNotEmpty) {
-        _loadRestaurantMenuTypes();
       }
     }
+    if (widget.product.menuConfigs.any((c) => c.enabled) &&
+        widget.product.restaurantId.trim().isNotEmpty) {
+      _subscribeRestaurantMenuTypes();
+    }
     if (_isMenuOnlyActive) {
-      _applyMenuSelectionState(_availableMenuChoices.first.menuType.id);
+      final firstSelectable = _availableMenuChoices.where(
+        (c) => InventorySyncHelper.menuTypeHasAvailableRequiredChoices(c.menuType),
+      );
+      if (firstSelectable.isNotEmpty) {
+        _applyMenuSelectionState(firstSelectable.first.menuType.id);
+      }
     }
     // Initialize selections for each modifier group
     for (int i = 0; i < widget.product.modifierGroups.length; i++) {
@@ -159,22 +168,53 @@ class _PersoModalState extends State<PersoModal> {
     }
   }
 
-  Future<void> _loadRestaurantMenuTypes() async {
-    try {
-      final cleanId = widget.product.restaurantId.split(' · ').first.trim();
-      final doc = await FirebaseFirestore.instance.collection('restaurants').doc(cleanId).get();
+  void _subscribeRestaurantMenuTypes() {
+    final cleanId = widget.product.restaurantId.split(' · ').first.trim();
+    if (cleanId.isEmpty) return;
+    _restaurantSub?.cancel();
+    _restaurantSub = FirebaseFirestore.instance
+        .collection('restaurants')
+        .doc(cleanId)
+        .snapshots()
+        .listen((doc) {
       if (!mounted || !doc.exists || doc.data() == null) return;
-      final resto = RestaurantModel.fromJson({...doc.data()!, 'id': doc.id});
-      if (resto.menuTypes.isNotEmpty) {
+      try {
+        final resto = RestaurantModel.fromJson({...doc.data()!, 'id': doc.id});
         RestaurantHelper.registerMenuTypes(doc.id, resto.menuTypes);
         setState(() {
           _menuTypes = resto.menuTypes;
+          // Nettoyer les sélections obsolètes ou passées en rupture
+          final selected = _selectedMenuChoice;
+          if (selected != null) {
+            if (!InventorySyncHelper.menuTypeHasAvailableRequiredChoices(selected.menuType)) {
+              _selectedMenuTypeId = null;
+              _menuContentSelections.clear();
+            } else {
+              for (int i = 0; i < selected.menuType.contentGroups.length; i++) {
+                final group = selected.menuType.contentGroups[i];
+                final current = _menuContentSelections[i] ?? [];
+                current.removeWhere(
+                  (idx) => idx < 0 || idx >= group.options.length || !group.options[idx].isAvailable,
+                );
+                if (current.isEmpty && group.minSelections > 0) {
+                  final firstAvail = group.options.indexWhere((o) => o.isAvailable);
+                  if (firstAvail != -1) current.add(firstAvail);
+                }
+                _menuContentSelections[i] = current;
+              }
+            }
+          }
           if (_isMenuOnlyActive && _selectedMenuTypeId == null) {
-            _applyMenuSelectionState(_availableMenuChoices.first.menuType.id);
+            final firstSelectable = _availableMenuChoices.where(
+              (c) => InventorySyncHelper.menuTypeHasAvailableRequiredChoices(c.menuType),
+            );
+            if (firstSelectable.isNotEmpty) {
+              _applyMenuSelectionState(firstSelectable.first.menuType.id);
+            }
           }
         });
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }, onError: (_) {});
   }
 
   List<_MenuOptionChoice> get _availableMenuChoices {
@@ -295,6 +335,9 @@ class _PersoModalState extends State<PersoModal> {
     }
     final selectedMenu = _selectedMenuChoice;
     if (selectedMenu != null) {
+      if (!InventorySyncHelper.menuTypeHasAvailableRequiredChoices(selectedMenu.menuType)) {
+        return false;
+      }
       for (int i = 0; i < selectedMenu.menuType.contentGroups.length; i++) {
         final group = selectedMenu.menuType.contentGroups[i];
         final selLen = (_menuContentSelections[i] ?? const <int>[]).length;
@@ -745,6 +788,8 @@ class _PersoModalState extends State<PersoModal> {
 
     if (isMenuOnly && choices.length == 1) {
       final only = choices.first;
+      final isFormulaAvailable =
+          InventorySyncHelper.menuTypeHasAvailableRequiredChoices(only.menuType);
       final menuTTC = only.menuType.computeMenuPriceTTC(
         baseTTC,
         customMenuPriceTTC: only.config.customMenuPriceTTC,
@@ -755,13 +800,22 @@ class _PersoModalState extends State<PersoModal> {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: const Color(0xFF1E8B3A).withValues(alpha: 0.14),
-          border: Border.all(color: AppTheme.greenXl, width: 1.5),
+          color: isFormulaAvailable
+              ? const Color(0xFF1E8B3A).withValues(alpha: 0.14)
+              : AppTheme.redL.withValues(alpha: 0.08),
+          border: Border.all(
+            color: isFormulaAvailable ? AppTheme.greenXl : AppTheme.redL,
+            width: 1.5,
+          ),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           children: [
-            const Icon(Icons.restaurant_menu, color: AppTheme.greenXl, size: 20),
+            Icon(
+              isFormulaAvailable ? Icons.restaurant_menu : Icons.block,
+              color: isFormulaAvailable ? AppTheme.greenXl : AppTheme.redL,
+              size: 20,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -772,8 +826,13 @@ class _PersoModalState extends State<PersoModal> {
                     style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppTheme.cream),
                   ),
                   Text(
-                    desc.isNotEmpty ? desc : 'Vendu directement en menu complet',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+                    isFormulaAvailable
+                        ? (desc.isNotEmpty ? desc : 'Vendu directement en menu complet')
+                        : 'Temporairement en rupture (options indisponibles)',
+                    style: TextStyle(
+                      color: isFormulaAvailable ? AppTheme.muted : AppTheme.redL,
+                      fontSize: 11,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -782,8 +841,14 @@ class _PersoModalState extends State<PersoModal> {
             ),
             const SizedBox(width: 8),
             Text(
-              '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €',
-              style: const TextStyle(color: AppTheme.greenXl, fontSize: 13, fontWeight: FontWeight.w800),
+              isFormulaAvailable
+                  ? '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €'
+                  : 'Rupture',
+              style: TextStyle(
+                color: isFormulaAvailable ? AppTheme.greenXl : AppTheme.redL,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ],
         ),
@@ -812,12 +877,16 @@ class _PersoModalState extends State<PersoModal> {
             onTap: () => _selectMenuFormula(null),
           ),
         ...choices.map((choice) {
+          final isFormulaAvailable =
+              InventorySyncHelper.menuTypeHasAvailableRequiredChoices(choice.menuType);
           final menuTTC = choice.menuType.computeMenuPriceTTC(
             baseTTC,
             customMenuPriceTTC: choice.config.customMenuPriceTTC,
           );
           final String trailing;
-          if (isMenuOnly) {
+          if (!isFormulaAvailable) {
+            trailing = 'Rupture';
+          } else if (isMenuOnly) {
             trailing = '${menuTTC.toStringAsFixed(2).replaceAll('.', ',')} €';
           } else {
             final diffTTC = MenuTypeModel.round2(menuTTC - baseTTC);
@@ -829,11 +898,16 @@ class _PersoModalState extends State<PersoModal> {
               ? choice.menuType.description
               : choice.menuType.contentGroups.map((g) => g.name).join(' + ');
           return _buildFormulaCard(
-            selected: _selectedMenuTypeId == choice.menuType.id,
+            selected: isFormulaAvailable && _selectedMenuTypeId == choice.menuType.id,
             title: choice.menuType.name,
-            subtitle: desc.isNotEmpty ? desc : 'Formule menu',
+            subtitle: isFormulaAvailable
+                ? (desc.isNotEmpty ? desc : 'Formule menu')
+                : 'Options obligatoires épuisées',
             trailingText: trailing,
-            onTap: () => _selectMenuFormula(choice.menuType.id),
+            enabled: isFormulaAvailable,
+            onTap: isFormulaAvailable
+                ? () => _selectMenuFormula(choice.menuType.id)
+                : null,
           );
         }),
       ],
@@ -845,48 +919,81 @@ class _PersoModalState extends State<PersoModal> {
     required String title,
     required String subtitle,
     required String trailingText,
-    required VoidCallback onTap,
+    bool enabled = true,
+    VoidCallback? onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFF1E8B3A).withValues(alpha: 0.14) : AppTheme.surface2,
-          border: Border.all(color: selected ? AppTheme.greenXl : AppTheme.border, width: 1.5),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: selected ? AppTheme.greenXl : AppTheme.muted, width: 2),
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.6,
+      child: GestureDetector(
+        onTap: enabled ? onTap : null,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: !enabled
+                ? AppTheme.surface.withValues(alpha: 0.5)
+                : (selected ? const Color(0xFF1E8B3A).withValues(alpha: 0.14) : AppTheme.surface2),
+            border: Border.all(
+              color: !enabled
+                  ? AppTheme.border
+                  : (selected ? AppTheme.greenXl : AppTheme.border),
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: !enabled
+                        ? AppTheme.border2
+                        : (selected ? AppTheme.greenXl : AppTheme.muted),
+                    width: 2,
+                  ),
+                ),
+                padding: const EdgeInsets.all(2),
+                child: selected
+                    ? Container(decoration: const BoxDecoration(color: AppTheme.greenXl, shape: BoxShape.circle))
+                    : null,
               ),
-              padding: const EdgeInsets.all(2),
-              child: selected
-                  ? Container(decoration: const BoxDecoration(color: AppTheme.greenXl, shape: BoxShape.circle))
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                  Text(subtitle, style: const TextStyle(color: AppTheme.muted, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
-                ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        decoration: enabled ? null : TextDecoration.lineThrough,
+                        color: enabled ? null : AppTheme.muted,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: TextStyle(color: enabled ? AppTheme.muted : AppTheme.redL, fontSize: 11),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              trailingText,
-              style: const TextStyle(color: AppTheme.greenXl, fontSize: 12, fontWeight: FontWeight.w700),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Text(
+                trailingText,
+                style: TextStyle(
+                  color: enabled ? AppTheme.greenXl : AppTheme.redL,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

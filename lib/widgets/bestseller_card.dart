@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:openfood_models/openfood_models.dart';
 import '../core/theme.dart';
 
 class BestsellerCard extends StatefulWidget {
@@ -10,6 +11,8 @@ class BestsellerCard extends StatefulWidget {
   final String? imageUrl;
   final List<Color> imageGradient;
   final String? badgeText;
+  final String? badgeColorHex;
+  final String? badgeTextColorHex;
   final String? stockWarn;
   final bool isRestaurantOpen;
   final VoidCallback onAdd;
@@ -24,6 +27,8 @@ class BestsellerCard extends StatefulWidget {
     this.imageUrl,
     required this.imageGradient,
     this.badgeText,
+    this.badgeColorHex,
+    this.badgeTextColorHex,
     this.stockWarn,
     this.isRestaurantOpen = true,
     required this.onAdd,
@@ -105,6 +110,47 @@ class _BestsellerCardState extends State<BestsellerCard> {
                     )
                   else
                     const Center(child: Icon(Icons.restaurant, color: AppTheme.muted2, size: 40)),
+                  if ((widget.badgeText ?? '').trim().isNotEmpty)
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      child: Builder(
+                        builder: (context) {
+                          final bg = Color(ProductBadgeHelper.parseHexColorInt(widget.badgeColorHex));
+                          final fg = (widget.badgeTextColorHex ?? '').trim().isNotEmpty
+                              ? Color(ProductBadgeHelper.parseHexColorInt(widget.badgeTextColorHex, fallback: 0xFFFFFFFF))
+                              : (ProductBadgeHelper.useDarkTextForHex(widget.badgeColorHex)
+                                  ? const Color(0xFF111827)
+                                  : Colors.white);
+                          return Container(
+                            constraints: const BoxConstraints(maxWidth: 145),
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                            decoration: BoxDecoration(
+                              color: bg,
+                              borderRadius: BorderRadius.circular(999),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.28),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              widget.badgeText!.trim(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: fg,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   if (widget.stockWarn != null)
                     Positioned(
                       top: 10,

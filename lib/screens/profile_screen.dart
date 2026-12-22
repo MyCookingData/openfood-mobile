@@ -5,14 +5,17 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:openfood_models/openfood_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/location_provider.dart';
 import '../providers/cart_provider.dart';
 import '../services/notification_service.dart';
+import '../services/referral_service.dart';
 import '../main.dart';
 import 'address_picker_screen.dart';
 import 'auth/login_screen.dart' as auth_screen;
 import 'legal/legal_viewer_screen.dart';
+import 'referral_screen.dart';
 import '../../services/auth_service.dart';
 import '../../utils/ui_feedback.dart';
 
@@ -899,7 +902,68 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             .fade(duration: 400.ms, delay: 250.ms)
                             .slideX(begin: 0.05),
 
-                        const SizedBox(height: 32),
+                        const SizedBox(height: 24),
+
+                        // --- Carte Parrainage ---
+                        StreamBuilder<ReferralConfigModel>(
+                          stream: ReferralService.watchConfig(),
+                          builder: (context, refSnap) {
+                            final cfg = refSnap.data ?? ReferralConfigModel.defaults;
+                            if (!cfg.isEnabled) return const SizedBox.shrink();
+                            final rewardStr = ReferralConfigModel.formatAmountFr(cfg.rewardVoucherAmount);
+                            final minStr = ReferralConfigModel.formatAmountFr(cfg.minPurchaseAmount);
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 24),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFF145C26), Color(0xFF0E2914)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: AppTheme.greenXl.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                leading: Container(
+                                  padding: const EdgeInsets.all(9),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.gold.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.card_giftcard_rounded,
+                                    color: AppTheme.gold,
+                                    size: 22,
+                                  ),
+                                ),
+                                title: const Text(
+                                  "Parrainer un ami",
+                                  style: TextStyle(
+                                    color: AppTheme.cream,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  "Gagnez $rewardStr par ami parrainé (dès $minStr d'achat)",
+                                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                ),
+                                trailing: const Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  color: AppTheme.greenXl,
+                                  size: 16,
+                                ),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const ReferralScreen()),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
 
                         // --- Bouton Déconnexion ---
                         ElevatedButton.icon(

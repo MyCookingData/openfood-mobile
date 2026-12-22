@@ -13,6 +13,9 @@ import 'package:openfood_mobile/utils/cached_tile_provider.dart';
 import 'package:openfood_mobile/utils/carousel_action_handler.dart';
 import 'package:openfood_mobile/utils/opening_hours_helper.dart' as mobile_hours;
 import 'package:openfood_mobile/utils/restaurant_helper.dart';
+import 'package:openfood_mobile/screens/legal/legal_viewer_screen.dart';
+import 'package:openfood_mobile/screens/referral_screen.dart';
+import 'package:openfood_mobile/services/referral_service.dart';
 import 'package:openfood_mobile/widgets/bestseller_card.dart';
 import 'package:openfood_mobile/widgets/dish_card.dart';
 import 'package:openfood_mobile/widgets/product_tile.dart';
@@ -1778,7 +1781,7 @@ void main() {
     });
 
     test('InventorySyncHelper propagates stock status across menuTypes and product modifierGroups', () {
-      expect(InventorySyncHelper.normalizeName('  Coca-Cola   33 cl '), 'coca-cola 33 cl');
+      expect(InventorySyncHelper.normalizeName('  Coca-Cola   33 cl '), 'coca cola 33 cl');
 
       final menuNormal = MenuTypeModel(
         id: 'm_normal',
@@ -2443,8 +2446,8 @@ void main() {
     });
   });
 
-  group('Product Cards Badge Removal Tests', () {
-    testWidgets('DishCard, BestsellerCard, and ProductTile do not render product badges', (tester) async {
+  group('Manual Badges, Deduplication & Inventory Sync Tests', () {
+    testWidgets('No automatic badges rendered when badgeText is empty', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -2456,7 +2459,6 @@ void main() {
                     restaurant: 'Le Grill',
                     price: 12.50,
                     emoji: '',
-                    badgeText: 'NOUVEAU',
                     isSponsored: true,
                     tonFavori: true,
                     peopleOrdered: '12',
@@ -2466,7 +2468,6 @@ void main() {
                     description: 'Riz et haricots rouges',
                     price: 14.00,
                     imageGradient: const [Color(0xFF071408), Color(0xFF1A4020)],
-                    badgeText: 'BESTSELLER',
                     onAdd: () {},
                     onTap: () {},
                   ),
@@ -2490,11 +2491,320 @@ void main() {
       expect(find.text('Burger Créole'), findsOneWidget);
       expect(find.text('Colombo de Poulet'), findsOneWidget);
       expect(find.text('Accras de Morue'), findsOneWidget);
-      expect(find.text('NOUVEAU'), findsNothing);
-      expect(find.text('BESTSELLER'), findsNothing);
       expect(find.text('POPULAIRE'), findsNothing);
       expect(find.text('Sponsorisé'), findsNothing);
       expect(find.text('Ton favori'), findsNothing);
+      expect(find.text('12'), findsNothing);
+    });
+
+    testWidgets('Manual badgeText and color render on DishCard, BestsellerCard, and ProductTile', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  DishCard(
+                    title: 'Burger Créole',
+                    restaurant: 'Le Grill',
+                    price: 12.50,
+                    emoji: '',
+                    badgeText: 'Épicé',
+                    badgeColorHex: '#EF4444',
+                  ),
+                  BestsellerCard(
+                    title: 'Colombo de Poulet',
+                    description: 'Riz et haricots rouges',
+                    price: 14.00,
+                    imageGradient: const [Color(0xFF071408), Color(0xFF1A4020)],
+                    badgeText: 'Fait maison',
+                    badgeColorHex: '#F59E0B',
+                    onAdd: () {},
+                    onTap: () {},
+                  ),
+                  ProductTile(
+                    title: 'Accras de Morue',
+                    description: '6 pièces maison',
+                    price: 6.50,
+                    emoji: '',
+                    imageGradient: const [Color(0xFF0A1A0D), Color(0xFF1A3A20)],
+                    badgeText: 'Chef',
+                    badgeColorHex: '#10B981',
+                    onTap: () {},
+                    onAdd: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Épicé'), findsOneWidget);
+      expect(find.text('Fait maison'), findsOneWidget);
+      expect(find.text('Chef'), findsOneWidget);
+    });
+
+    test('ProductBadgeHelper.deduplicateProducts removes standalone/menu duplicates', () {
+      final standalone = ProductModel(
+        id: 'p1',
+        restaurantId: 'r1',
+        name: 'Burger Royal',
+        category: 'Burgers',
+        description: '',
+        image: '',
+        priceHT: 10.0,
+      );
+      final menuVariant = ProductModel(
+        id: 'p2',
+        restaurantId: 'r1',
+        name: 'Menu Burger Royal',
+        category: 'Burgers',
+        description: '',
+        image: '',
+        priceHT: 10.0,
+        menuConfigs: const [ProductMenuOptionConfig(menuTypeId: 'm1', enabled: true)],
+      );
+      final otherRestoSameName = ProductModel(
+        id: 'p3',
+        restaurantId: 'r2',
+        name: 'Burger Royal',
+        category: 'Burgers',
+        description: '',
+        image: '',
+        priceHT: 11.0,
+      );
+      final distinct = ProductModel(
+        id: 'p4',
+        restaurantId: 'r1',
+        name: 'Tacos Poulet',
+        category: 'Tacos',
+        description: '',
+        image: '',
+        priceHT: 9.0,
+      );
+
+      final deduped = ProductBadgeHelper.deduplicateProducts([
+        standalone,
+        menuVariant,
+        otherRestoSameName,
+        distinct,
+      ]);
+
+      expect(deduped.length, 3);
+      expect(deduped.map((p) => p.id), containsAll(['p2', 'p3', 'p4']));
+      expect(deduped.map((p) => p.id), isNot(contains('p1')));
+    });
+
+    test('InventorySyncHelper handles accents, stale ID repair, direct product match & menu availability', () {
+      expect(
+        InventorySyncHelper.normalizeName('Coca-Cola® Zéro (33cl)'),
+        InventorySyncHelper.normalizeName('coca cola® zero 33cl'),
+      );
+      expect(
+        InventorySyncHelper.normalizeName('Frites / Patate Douce!'),
+        InventorySyncHelper.normalizeName('frites patate douce'),
+      );
+
+      final groups = [
+        ProductModifierGroup(
+          id: 'g1',
+          name: 'Boisson',
+          minSelections: 1,
+          maxSelections: 1,
+          options: [
+            ProductModifierOption(
+              id: 'o1',
+              name: 'Coca-Cola Zéro',
+              linkedInventoryItemId: 'stale-old-id',
+              isAvailable: true,
+            ),
+          ],
+        ),
+      ];
+
+      final res = InventorySyncHelper.applyAvailabilityToGroups(
+        groups,
+        inventoryItemId: 'real-inv-id',
+        inventoryItemName: 'coca cola zero',
+        isAvailable: false,
+      );
+      expect(res.changed, isTrue);
+      expect(res.updatedCount, 1);
+      expect(res.groups.first.options.first.isAvailable, isFalse);
+      expect(res.groups.first.options.first.linkedInventoryItemId, 'real-inv-id');
+
+      final product = ProductModel(
+        id: 'prod1',
+        restaurantId: 'r1',
+        name: 'Coca-Cola Zéro',
+        category: 'Boissons',
+        description: '',
+        image: '',
+        priceHT: 2.5,
+      );
+      expect(
+        InventorySyncHelper.matchesProduct(
+          product,
+          inventoryItemId: 'real-inv-id',
+          normalizedItemName: InventorySyncHelper.normalizeName('Coca Cola Zero'),
+        ),
+        isTrue,
+      );
+
+      final unavailableMenu = MenuTypeModel(
+        id: 'm1',
+        name: 'Menu Classique',
+        contentGroups: res.groups,
+      );
+      expect(
+        InventorySyncHelper.menuTypeHasAvailableRequiredChoices(unavailableMenu),
+        isFalse,
+      );
+      final availableMenu = MenuTypeModel(
+        id: 'm2',
+        name: 'Menu Dispo',
+        contentGroups: [
+          ProductModifierGroup(
+            id: 'g2',
+            name: 'Accompagnement',
+            minSelections: 1,
+            maxSelections: 1,
+            options: [
+              ProductModifierOption(id: 'o2', name: 'Frites', isAvailable: true),
+            ],
+          ),
+        ],
+      );
+      expect(
+        InventorySyncHelper.menuTypeHasAvailableRequiredChoices(availableMenu),
+        isTrue,
+      );
+    });
+  });
+
+  group('LegalViewerScreen Dynamic Config Tests', () {
+    testWidgets('renders custom CGU, warning section, subscriptions and Mentions tab', (tester) async {
+      final customConfig = LegalDocumentsConfig(
+        version: '2.0',
+        updatedAt: DateTime(2026, 12, 22),
+        cguHeaderTitle: 'CGU Personnalisées 2026',
+        cguSections: const [
+          LegalSectionItem(
+            id: 'c1',
+            title: 'Article Alerte',
+            content: 'Règle importante dynamique.',
+            isWarning: true,
+          ),
+        ],
+        refundHeaderTitle: 'Remboursements Custom',
+        refundSections: const [
+          LegalSectionItem(
+            id: 'r1',
+            title: 'Délai 48h',
+            content: 'Sous 48 heures.',
+          ),
+        ],
+        subscriptionsHeaderTitle: 'Nos Formules Custom',
+        subscriptionPlans: const [
+          LegalSubscriptionPlanItem(
+            id: 'p1',
+            title: 'OpenFood TEST',
+            price: '4,99 €',
+            periodLabel: '/mois',
+            accentColorHex: '#22C55E',
+            isPopular: true,
+            features: ['Avantage test'],
+          ),
+        ],
+        subscriptionsNote: 'Note abonnement test',
+        mentionsHeaderTitle: 'Mentions Custom',
+        mentionsSections: const [
+          LegalSectionItem(
+            id: 'm1',
+            title: 'DPO Contact',
+            content: 'dpo@openfood.fr',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LegalViewerScreen(
+            initialTabIndex: 0,
+            overrideConfig: customConfig,
+          ),
+        ),
+      );
+
+      expect(find.text('CGU Personnalisées 2026'), findsOneWidget);
+      expect(find.text('Version 2.0 • Mis à jour le 22/12/2026'), findsOneWidget);
+      expect(find.text('Article Alerte'), findsOneWidget);
+      expect(find.text('Règle importante dynamique.'), findsOneWidget);
+
+      await tester.tap(find.text('Mentions & RGPD'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mentions Custom'), findsOneWidget);
+      expect(find.text('DPO Contact'), findsOneWidget);
+      expect(find.text('dpo@openfood.fr'), findsOneWidget);
+      expect(find.text('Cooking Data (EIRL)'), findsOneWidget);
+    });
+  });
+
+  group('Referral Program Tests', () {
+    testWidgets('ReferralScreen renders configurable amounts, code, voucher and referees', (tester) async {
+      final summary = ReferralUserSummary(
+        config: const ReferralConfigModel(
+          isEnabled: true,
+          minPurchaseAmount: 20.0,
+          rewardVoucherAmount: 5.0,
+        ),
+        referralCode: 'OF-LUC9Z4',
+        myReferralsAsReferrer: [
+          ReferralRecordModel(
+            id: 'u2',
+            referrerUid: 'u1',
+            referralCode: 'OF-LUC9Z4',
+            refereeUid: 'u2',
+            refereeName: 'Sonia Martin',
+            status: 'rewarded',
+            minPurchaseAmount: 20.0,
+            rewardVoucherAmount: 5.0,
+            referrerPromoCode: 'PARRAIN-XYZ123',
+            createdAt: DateTime(2026, 12, 20),
+          ),
+        ],
+        myVouchers: [
+          ReferralVoucherItem(
+            promoId: 'ref_u2_referrer',
+            code: 'PARRAIN-XYZ123',
+            value: 5.0,
+            expirationDate: DateTime(2027, 3, 20),
+          ),
+        ],
+      );
+
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReferralScreen(overrideSummary: summary),
+        ),
+      );
+
+      expect(find.text('Gagnez 5,00 € par ami parrainé !'), findsOneWidget);
+      expect(find.textContaining('20,00 €'), findsWidgets);
+      expect(find.text('OF-LUC9Z4'), findsOneWidget);
+      expect(find.text('PARRAIN-XYZ123'), findsOneWidget);
+      expect(find.text('-5,00 €'), findsOneWidget);
+      expect(find.text('Disponible'), findsOneWidget);
+      expect(find.text('Sonia Martin'), findsOneWidget);
+      expect(find.text('Validé • +5,00 €'), findsOneWidget);
     });
   });
 }

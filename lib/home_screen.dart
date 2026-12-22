@@ -50,7 +50,10 @@ class _HomeScreenState extends State<HomeScreen> {
         .doc(AppParentCategoriesConfig.firestoreDocId)
         .snapshots();
     _visibleKeysStream = DatabaseService().getVisibleRestaurantKeys();
-    _productsStream = FirebaseFirestore.instance.collection('products').limit(30).snapshots();
+    _productsStream = FirebaseFirestore.instance
+        .collection('products')
+        .where('isFeatured', isEqualTo: true)
+        .snapshots();
     _restaurantsStream = DatabaseService().getRestaurants().asBroadcastStream();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final loc = Provider.of<LocationProvider>(context, listen: false);
@@ -394,108 +397,123 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 24),
 
-                  // --- Vous allez aimer Section ---
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text("Vous allez aimer",
-                            style: AppTheme.titleStyle.copyWith(fontSize: 18)),
-                        JuicyWrapper(
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Tout"))),
-                          child: const Text("Voir plus →",
-                              style: TextStyle(
-                                  color: AppTheme.greenXl,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 195,
-                    child: StreamBuilder<Set<String>>(
-                      stream: _visibleKeysStream,
-                      builder: (context, visibleSnap) {
-                        if (!visibleSnap.hasData) {
-                          return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
-                        }
-                        final visibleKeys = visibleSnap.data!;
-                        return StreamBuilder<QuerySnapshot>(
-                          stream: _productsStream,
-                          builder: (context, snapshot) {
-                            if (!snapshot.hasData) {
-                              return const Center(child: CircularProgressIndicator(color: AppTheme.greenXl));
-                            }
-                            final visibleDocs = snapshot.data!.docs
-                                .where((doc) => DatabaseService.isProductFromVisibleRestaurant(
-                                      doc.data() as Map<String, dynamic>,
-                                      visibleKeys,
-                                    ))
-                                .take(5)
-                                .toList();
-                            if (visibleDocs.isEmpty) {
-                              return const Center(
-                                child: Text(
-                                  "Aucun plat disponible pour le moment",
-                                  style: TextStyle(color: AppTheme.muted, fontSize: 13),
-                                ),
-                              );
-                            }
-
-                            return ListView(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
-                              physics: const BouncingScrollPhysics(),
-                              children: visibleDocs.map((doc) {
-                                final data = doc.data() as Map<String, dynamic>;
+                  // --- À la une Section (100 % manuel) ---
+                  StreamBuilder<Set<String>>(
+                    stream: _visibleKeysStream,
+                    builder: (context, visibleSnap) {
+                      if (!visibleSnap.hasData) return const SizedBox.shrink();
+                      final visibleKeys = visibleSnap.data!;
+                      return StreamBuilder<QuerySnapshot>(
+                        stream: _productsStream,
+                        builder: (context, snapshot) {
+                          if (!snapshot.hasData) return const SizedBox.shrink();
+                          final rawFeatured = snapshot.data!.docs
+                              .where((doc) => DatabaseService.isProductFromVisibleRestaurant(
+                                    doc.data() as Map<String, dynamic>,
+                                    visibleKeys,
+                                  ))
+                              .map((doc) {
+                                final data = Map<String, dynamic>.from(doc.data() as Map);
                                 data['id'] = doc.id;
                                 final rId = (data['restaurantId'] ?? '').toString();
-                                if (data['restaurantName'] == null || data['restaurantName'].toString().trim().isEmpty || RestaurantHelper.isRawId(data['restaurantName'].toString())) {
+                                if (data['restaurantName'] == null ||
+                                    data['restaurantName'].toString().trim().isEmpty ||
+                                    RestaurantHelper.isRawId(data['restaurantName'].toString())) {
                                   data['restaurantName'] = RestaurantHelper.cleanRestaurantName(rId);
                                 }
-                                final product = ProductModel.fromJson(data);
-                                final displayRestoName = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
-                                final menuTypes = RestaurantHelper.getMenuTypes(rId);
-                                final displayPriceTTC = ProductMenuHelper.resolveDisplayPriceTTC(product, menuTypes);
+                                return ProductModel.fromJson(data);
+                              })
+                              .where((p) => p.isFeatured && p.isAvailable)
+                              .toList();
 
-                                return JuicyWrapper(
-                                  onTap: product.isAvailable
-                                      ? () => PersoModal.show(
-                                            context,
-                                            product: product,
-                                            emoji: "",
-                                            restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
-                                          )
-                                      : () {},
-                                  child: DishCard(
-                                    title: product.name,
-                                    restaurant: displayRestoName,
-                                    price: displayPriceTTC,
-                                    emoji: "",
-                                    isAvailable: product.isAvailable,
-                                    imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
-                                    imageUrl: product.image,
-                                    onAdd: product.isAvailable
-                                        ? () => PersoModal.show(
-                                              context,
-                                              product: product,
-                                              emoji: "",
-                                              restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
-                                            )
-                                        : null,
-                                  ),
-                                ).animate().fade(duration: 400.ms, delay: (doc.reference.id.hashCode % 5 * 100).ms).slideX(begin: 0.1, curve: Curves.easeOutQuad);
-                              }).toList(),
-                            );
-                          },
-                        );
-                      },
-                    ),
+                          final featuredProducts = ProductBadgeHelper.deduplicateProducts(rawFeatured);
+                          featuredProducts.sort((a, b) {
+                            final oa = a.featuredOrder ?? 999999;
+                            final ob = b.featuredOrder ?? 999999;
+                            if (oa != ob) return oa.compareTo(ob);
+                            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+                          });
+
+                          if (featuredProducts.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 20),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text("À la une", style: AppTheme.titleStyle.copyWith(fontSize: 18)),
+                                    JuicyWrapper(
+                                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorerScreen(category: "Tout"))),
+                                      child: const Text(
+                                        "Voir plus →",
+                                        style: TextStyle(
+                                          color: AppTheme.greenXl,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: 195,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                                  physics: const BouncingScrollPhysics(),
+                                  children: featuredProducts.map((product) {
+                                    final rId = product.restaurantId;
+                                    final displayRestoName = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
+                                    final menuTypes = RestaurantHelper.getMenuTypes(rId);
+                                    final displayPriceTTC = ProductMenuHelper.resolveDisplayPriceTTC(product, menuTypes);
+
+                                    return JuicyWrapper(
+                                      onTap: product.isAvailable
+                                          ? () => PersoModal.show(
+                                                context,
+                                                product: product,
+                                                emoji: "",
+                                                restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
+                                              )
+                                          : () {},
+                                      child: DishCard(
+                                        title: product.name,
+                                        restaurant: displayRestoName,
+                                        price: displayPriceTTC,
+                                        emoji: "",
+                                        badgeText: product.badgeText,
+                                        badgeColorHex: product.badgeColorHex,
+                                        badgeTextColorHex: product.badgeTextColorHex,
+                                        isAvailable: product.isAvailable,
+                                        imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
+                                        imageUrl: product.image,
+                                        onAdd: product.isAvailable
+                                            ? () => PersoModal.show(
+                                                  context,
+                                                  product: product,
+                                                  emoji: "",
+                                                  restaurantMenuTypes: menuTypes.isNotEmpty ? menuTypes : null,
+                                                )
+                                            : null,
+                                      ),
+                                    ).animate().fade(duration: 400.ms, delay: (product.id.hashCode.abs() % 5 * 100).ms).slideX(begin: 0.1, curve: Curves.easeOutQuad);
+                                  }).toList(),
+                                ),
+                              ),
+                              const SizedBox(height: 26),
+                            ],
+                          );
+                        },
+                      );
+                    },
                   ),
-                  const SizedBox(height: 26),
 
                   // --- Restaurants ---
                   Padding(

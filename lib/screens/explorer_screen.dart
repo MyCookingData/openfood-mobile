@@ -128,13 +128,26 @@ class ExplorerScreen extends StatelessWidget {
                     );
                   }
 
+                  final rawProducts = docs.map((doc) {
+                    final data = Map<String, dynamic>.from(doc.data() as Map);
+                    data['id'] = doc.id;
+                    final rId = (data['restaurantId'] ?? '').toString();
+                    if (data['restaurantName'] == null ||
+                        data['restaurantName'].toString().trim().isEmpty ||
+                        RestaurantHelper.isRawId(data['restaurantName'].toString())) {
+                      data['restaurantName'] = RestaurantHelper.cleanRestaurantName(rId);
+                    }
+                    return ProductModel.fromJson(data);
+                  }).toList();
+                  final products = ProductBadgeHelper.deduplicateProducts(rawProducts);
+
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
                         child: Text(
-                          "${docs.length} plat${docs.length > 1 ? 's' : ''} disponible${docs.length > 1 ? 's' : ''}",
+                          "${products.length} plat${products.length > 1 ? 's' : ''} disponible${products.length > 1 ? 's' : ''}",
                           style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -147,18 +160,10 @@ class ExplorerScreen extends StatelessWidget {
                             mainAxisSpacing: 14,
                             mainAxisExtent: 196,
                           ),
-                          itemCount: docs.length,
+                          itemCount: products.length,
                           itemBuilder: (context, index) {
-                            final doc = docs[index];
-                            final data = Map<String, dynamic>.from(doc.data() as Map);
-                            data['id'] = doc.id;
-                            final rId = (data['restaurantId'] ?? '').toString();
-                            if (data['restaurantName'] == null ||
-                                data['restaurantName'].toString().trim().isEmpty ||
-                                RestaurantHelper.isRawId(data['restaurantName'].toString())) {
-                              data['restaurantName'] = RestaurantHelper.cleanRestaurantName(rId);
-                            }
-                            final product = ProductModel.fromJson(data);
+                            final product = products[index];
+                            final rId = product.restaurantId;
                             final displayResto = RestaurantHelper.cleanRestaurantName(product.restaurantName ?? rId);
                             final menuTypes = RestaurantHelper.getMenuTypes(rId);
                             final priceTTC = ProductMenuHelper.resolveDisplayPriceTTC(product, menuTypes);
@@ -181,6 +186,9 @@ class ExplorerScreen extends StatelessWidget {
                                 restaurant: displayResto,
                                 price: priceTTC,
                                 emoji: "",
+                                badgeText: product.badgeText,
+                                badgeColorHex: product.badgeColorHex,
+                                badgeTextColorHex: product.badgeTextColorHex,
                                 isAvailable: product.isAvailable,
                                 imageGradient: const [Color(0xFF080D14), Color(0xFF141E30)],
                                 imageUrl: product.image,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:openfood_models/openfood_models.dart';
 import '../core/theme.dart';
 
 class ProductTile extends StatelessWidget {
@@ -10,6 +11,9 @@ class ProductTile extends StatelessWidget {
   final List<Color> imageGradient;
   final String? imageUrl;
   final String? tag;
+  final String? badgeText;
+  final String? badgeColorHex;
+  final String? badgeTextColorHex;
   final String? stockWarn;
   final bool isAvailable;
   final bool isRestaurantOpen;
@@ -25,6 +29,9 @@ class ProductTile extends StatelessWidget {
     required this.imageGradient,
     this.imageUrl,
     this.tag,
+    this.badgeText,
+    this.badgeColorHex,
+    this.badgeTextColorHex,
     this.stockWarn,
     this.isAvailable = true,
     this.isRestaurantOpen = true,
@@ -146,6 +153,38 @@ class ProductTile extends StatelessWidget {
                         "${price.toStringAsFixed(2).replaceAll('.', ',')}€",
                         style: const TextStyle(color: AppTheme.greenXl, fontSize: 14, fontWeight: FontWeight.w800),
                       ),
+                      if ((badgeText ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Builder(
+                            builder: (context) {
+                              final bg = Color(ProductBadgeHelper.parseHexColorInt(badgeColorHex));
+                              final fg = (badgeTextColorHex ?? '').trim().isNotEmpty
+                                  ? Color(ProductBadgeHelper.parseHexColorInt(badgeTextColorHex, fallback: 0xFFFFFFFF))
+                                  : (ProductBadgeHelper.useDarkTextForHex(badgeColorHex)
+                                      ? const Color(0xFF111827)
+                                      : Colors.white);
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: bg,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badgeText!.trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: fg,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ],

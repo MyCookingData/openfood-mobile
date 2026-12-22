@@ -8,6 +8,7 @@ import '../providers/cart_provider.dart';
 import 'order_email_service.dart';
 import 'order_notification_service.dart';
 import 'order_transfer_service.dart';
+import 'referral_service.dart';
 import 'stripe_backend_service.dart';
 import '../utils/restaurant_helper.dart';
 
@@ -239,6 +240,9 @@ class OrderService {
       if (newStatus == 3) {
         unawaited(OrderEmailService.notifyOrderDelivered(orderId));
         unawaited(OrderTransferService.triggerDriverTransfer(orderId));
+        unawaited(ReferralService.evaluateOrder(orderId));
+      } else if (newStatus == 1) {
+        unawaited(ReferralService.evaluateOrder(orderId));
       }
       debugPrint("✅ Statut de la commande mis à jour : $newStatus");
     } catch (e) {
@@ -302,6 +306,7 @@ class OrderService {
       unawaited(OrderEmailService.notifyOrderDelivered(order.id));
       unawaited(OrderNotificationService.notifyStatusChanged(orderId: order.id, status: 3));
       unawaited(OrderTransferService.triggerDriverTransfer(order.id));
+      unawaited(ReferralService.evaluateOrder(order.id));
       debugPrint("✅ Livraison validée (status 3) pour commande ${order.id}");
     } catch (e) {
       debugPrint("❌ Erreur completeDelivery: $e");

@@ -1,10 +1,17 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:openfood_models/openfood_models.dart';
 import '../../core/theme.dart';
 
 class LegalViewerScreen extends StatelessWidget {
   final int initialTabIndex;
+  final LegalDocumentsConfig? overrideConfig;
 
-  const LegalViewerScreen({super.key, this.initialTabIndex = 0});
+  const LegalViewerScreen({
+    super.key,
+    this.initialTabIndex = 0,
+    this.overrideConfig,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -46,281 +53,245 @@ class LegalViewerScreen extends StatelessWidget {
             ],
           ),
         ),
-        body: const TabBarView(
+        body: overrideConfig != null
+            ? _buildTabs(overrideConfig!)
+            : StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                stream: FirebaseFirestore.instance
+                    .collection('settings')
+                    .doc(LegalDocumentsConfig.firestoreDocId)
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  final config = snapshot.hasData
+                      ? LegalDocumentsConfig.fromJson(snapshot.data!.data())
+                      : LegalDocumentsConfig.defaults;
+                  return _buildTabs(config);
+                },
+              ),
+      ),
+    );
+  }
+
+  Widget _buildTabs(LegalDocumentsConfig config) {
+    final String? versionSubtitle = _buildVersionSubtitle(config);
+    return TabBarView(
+      children: [
+        _SectionsTab(
+          headerTitle: config.cguHeaderTitle,
+          headerIcon: Icons.gavel_rounded,
+          headerSubtitle: versionSubtitle,
+          sections: config.cguSections,
+        ),
+        _SectionsTab(
+          headerTitle: config.refundHeaderTitle,
+          headerIcon: Icons.assignment_return_rounded,
+          sections: config.refundSections,
+        ),
+        _AbonnementsTab(
+          headerTitle: config.subscriptionsHeaderTitle,
+          plans: config.subscriptionPlans,
+          note: config.subscriptionsNote,
+        ),
+        _SectionsTab(
+          headerTitle: config.mentionsHeaderTitle,
+          headerIcon: Icons.security_rounded,
+          sections: config.mentionsSections,
+          footer: _buildCookingDataCard(),
+        ),
+      ],
+    );
+  }
+
+  static String? _buildVersionSubtitle(LegalDocumentsConfig config) {
+    final version = config.version.trim();
+    final updated = config.updatedAt;
+    if (updated == null && version.isEmpty) return null;
+    if (updated == null) return 'Version $version';
+    String two(int n) => n.toString().padLeft(2, '0');
+    final dateStr = '${two(updated.day)}/${two(updated.month)}/${updated.year}';
+    if (version.isEmpty) return 'Mis à jour le $dateStr';
+    return 'Version $version • Mis à jour le $dateStr';
+  }
+}
+
+class _SectionsTab extends StatelessWidget {
+  final String headerTitle;
+  final IconData headerIcon;
+  final String? headerSubtitle;
+  final List<LegalSectionItem> sections;
+  final Widget? footer;
+
+  const _SectionsTab({
+    required this.headerTitle,
+    required this.headerIcon,
+    this.headerSubtitle,
+    required this.sections,
+    this.footer,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (headerTitle.trim().isNotEmpty) ...[
+            _buildHeaderBadge(
+              headerTitle,
+              headerIcon,
+              subtitle: headerSubtitle,
+            ),
+            const SizedBox(height: 16),
+          ],
+          for (int i = 0; i < sections.length; i++) ...[
+            _buildSectionCard(
+              title: sections[i].title,
+              content: sections[i].content,
+              isWarning: sections[i].isWarning,
+            ),
+            if (i < sections.length - 1) const SizedBox(height: 14),
+          ],
+          if (footer != null) ...[
+            if (sections.isNotEmpty) const SizedBox(height: 14),
+            footer!,
+          ],
+          const SizedBox(height: 40),
+        ],
+      ),
+    );
+  }
+}
+
+class _AbonnementsTab extends StatelessWidget {
+  final String headerTitle;
+  final List<LegalSubscriptionPlanItem> plans;
+  final String note;
+
+  const _AbonnementsTab({
+    required this.headerTitle,
+    required this.plans,
+    this.note = '',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (headerTitle.trim().isNotEmpty) ...[
+            _buildHeaderBadge(headerTitle, Icons.workspace_premium_rounded),
+            const SizedBox(height: 16),
+          ],
+          for (int i = 0; i < plans.length; i++) ...[
+            _buildPlanCard(
+              title: plans[i].title,
+              price: plans[i].price,
+              periodLabel: plans[i].periodLabel,
+              color: Color(
+                ProductBadgeHelper.parseHexColorInt(
+                  plans[i].accentColorHex,
+                  fallback: 0xFFF59E0B,
+                ),
+              ),
+              features: plans[i].features,
+              isPopular: plans[i].isPopular,
+            ),
+            if (i < plans.length - 1) const SizedBox(height: 14),
+          ],
+          if (note.trim().isNotEmpty) ...[
+            if (plans.isNotEmpty) const SizedBox(height: 14),
+            _buildSectionCard(
+              title: "Informations complémentaires",
+              content: note.trim(),
+            ),
+          ],
+          const SizedBox(height: 40),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _buildCookingDataCard() {
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppTheme.gold.withValues(alpha: 0.35)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            _CguTab(),
-            _RemboursementTab(),
-            _AbonnementsTab(),
-            _MentionsTab(),
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: AppTheme.gold.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.rocket_launch_rounded, color: AppTheme.gold, size: 18),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                "Conception & Ingénierie Logicielle",
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: AppTheme.gold,
+                ),
+              ),
+            ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// -------------------------------------------------------------
-// TAB 1 : CGU / CGV
-// -------------------------------------------------------------
-class _CguTab extends StatelessWidget {
-  const _CguTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeaderBadge("Conditions Générales d'Utilisation et de Vente", Icons.gavel_rounded),
-          const SizedBox(height: 16),
-          _buildSectionCard(
-            title: "1. Préambule & Société Éditrice",
-            content:
-                "Les présentes CGU régissent l'utilisation de l'Application et du Site OpenFood, édités et exploités par la société N2D NEW DELIVERY DRIVER, SAS au capital enregistrée au RCS de Fort-de-France sous le n° 992 130 476, dont le siège social est situé au 24, rue de l'enclos, 97222 Case-Pilote, Martinique.\n\nL'utilisation de la plateforme emporte acceptation pleine et entière des présentes conditions.",
+        const SizedBox(height: 10),
+        const Text(
+          "Application et plateformes conçues et développées par :",
+          style: TextStyle(color: AppTheme.muted2, fontSize: 12),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          "Cooking Data (EIRL)",
+          style: TextStyle(
+            fontFamily: 'Plus Jakarta Sans',
+            color: AppTheme.cream,
+            fontWeight: FontWeight.w800,
+            fontSize: 15,
           ),
-          const SizedBox(height: 14),
-          _buildSectionCard(
-            title: "2. Services Fournis",
-            content:
-                "• Service d'intermédiation : mise en relation avec les Restaurants partenaires et Livreurs indépendants.\n• Service de commande & Click and Collect.\n• Service de paiement sécurisé pour le compte des restaurants tiers.\n• Frais de service : 5% du montant de la commande.\n• Taux de TVA : 2,1% (nourriture/boissons sans alcool) et 8,5% (alcool).",
-          ),
-          const SizedBox(height: 14),
-          _buildSectionCard(
-            title: "3. Commandes & Vente d'Alcool",
-            content:
-                "• L'achat d'alcool est formellement interdit aux mineurs de moins de 18 ans (art. L. 3342-1 du Code de la santé publique).\n• Le livreur est en droit d'exiger un justificatif d'identité avec photo.\n• En cas de refus ou de minorité, aucun produit alcoolisé ne sera remis et aucun remboursement ne sera dû.",
-            isWarning: true,
-          ),
-          const SizedBox(height: 14),
-          _buildSectionCard(
-            title: "4. Livraison & Réception",
-            content:
-                "• L'adresse de livraison saisie doit être exacte et complète.\n• Si le Client ne se présente pas lors de l'arrivée notifiée du livreur ou avant la fermeture du restaurant (Click & Collect), la commande reste intégralement due et non remboursée.",
-          ),
-          const SizedBox(height: 40),
-        ],
-      ),
-    );
-  }
-}
-
-// -------------------------------------------------------------
-// TAB 2 : REMBOURSEMENTS & ANNULATION
-// -------------------------------------------------------------
-class _RemboursementTab extends StatelessWidget {
-  const _RemboursementTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeaderBadge("Politique de Remboursement & Réclamations", Icons.assignment_return_rounded),
-          const SizedBox(height: 16),
-          _buildSectionCard(
-            title: "Indisponibilité d'un Produit",
-            content:
-                "Si un article commandé est en rupture en cuisine, le Restaurant vous contactera pour proposer une alternative équivalente. En cas de refus, N2D NEW DELIVERY DRIVER procédera au remboursement du produit manquant dans les meilleurs délais (ou sous forme d'avoir avec votre accord).",
-          ),
-          const SizedBox(height: 14),
-          _buildSectionCard(
-            title: "Produit Non-Conforme & Délai de 24h",
-            content:
-                "Toute réclamation relative à une non-conformité (produit endommagé, plat erroné) doit impérativement être transmise dans un délai maximal de 24 heures après la livraison.\n\n⚠️ OBLIGATION : La réclamation doit obligatoirement être accompagnée d'une photographie nette du produit et de la commande (via WhatsApp ou openfoodfwi@gmail.com). Sans photo, aucune réclamation ne pourra être instruite.",
-            isWarning: true,
-          ),
-          const SizedBox(height: 14),
-          _buildSectionCard(
-            title: "Exclusions Fermes de Remboursement",
-            content:
-                "Aucun remboursement ne sera accordé dans les situations suivantes :\n1. Absence du client au point de livraison à l'arrivée notifiée du livreur.\n2. Non-retrait d'une commande Click & Collect avant la fermeture du restaurant.\n3. Présentation d'un mineur pour la récupération d'une commande d'alcool.",
-          ),
-          const SizedBox(height: 14),
-          _buildSectionCard(
-            title: "Annulation & Droit de Rétractation",
-            content:
-                "Une fois la commande acceptée par le restaurant, aucune annulation n'est possible. Conformément à l'art. L.221-18 du Code de la consommation, le droit de rétractation de 14 jours est exclu pour les denrées périssables et repas préparés.",
-          ),
-          const SizedBox(height: 40),
-        ],
-      ),
-    );
-  }
-}
-
-// -------------------------------------------------------------
-// TAB 3 : ABONNEMENTS OPEN WIN
-// -------------------------------------------------------------
-class _AbonnementsTab extends StatelessWidget {
-  const _AbonnementsTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeaderBadge("Offres & Formules Abonnés", Icons.workspace_premium_rounded),
-          const SizedBox(height: 16),
-          _buildPlanCard(
-            title: "OpenFood WIN",
-            price: "2,99 €",
+        ),
+        const Text(
+          "« Créateur de solutions informatiques sur-mesure à votre écoute »",
+          style: TextStyle(
             color: AppTheme.gold,
-            features: [
-              "Participation offerte aux jeux concours",
-              "Accès aux réductions & offres privées flash",
-              "1 code promo spécial anniversaire (-10%)",
-              "1 € de cashback offert dès l'abonnement",
-            ],
+            fontStyle: FontStyle.italic,
+            fontSize: 11.5,
           ),
-          const SizedBox(height: 14),
-          _buildPlanCard(
-            title: "OpenFood SMART",
-            price: "5,99 €",
-            color: AppTheme.greenXl,
-            isPopular: true,
-            features: [
-              "Tous les avantages OpenFood WIN",
-              "1% de cashback offert sur chaque commande",
-              "5% de réduction directe sur vos commandes",
-            ],
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          "📍 Le Lamentin (97232) • Martinique 🇲🇶\n✉️ contact@cookingdata.fr\n🌐 cookingdata.fr",
+          style: TextStyle(
+            color: AppTheme.cream,
+            fontSize: 12,
+            height: 1.5,
           ),
-          const SizedBox(height: 14),
-          _buildPlanCard(
-            title: "OpenFood MAX",
-            price: "9,99 €",
-            color: AppTheme.gold,
-            features: [
-              "Tous les avantages OpenFood WIN",
-              "3% de cashback offert sur chaque commande",
-              "10% de réduction directe sur les plats",
-              "1 livraison gratuite par mois (rayon ≤ 5 km)",
-            ],
-          ),
-          const SizedBox(height: 40),
-        ],
-      ),
-    );
-  }
-}
-
-// -------------------------------------------------------------
-// TAB 4 : MENTIONS LÉGALES & RGPD
-// -------------------------------------------------------------
-class _MentionsTab extends StatelessWidget {
-  const _MentionsTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeaderBadge("Mentions Légales & Protection des Données", Icons.security_rounded),
-          const SizedBox(height: 16),
-          _buildSectionCard(
-            title: "Identité de la Société",
-            content:
-                "• Dénomination : N2D NEW DELIVERY DRIVER SAS\n• RCS : Fort-de-France 992 130 476\n• Siège social : 24, rue de l'enclos, 97222 Case-Pilote, Martinique\n• Contact SAV / DPO : openfoodfwi@gmail.com & WhatsApp\n• Site web : https://www.openfood.fr",
-          ),
-          const SizedBox(height: 14),
-          _buildSectionCard(
-            title: "Protection des Données (RGPD)",
-            content:
-                "Vos données personnelles (nom, email, téléphone, coordonnées GPS de livraison) sont collectées uniquement pour la finalité de préparation, livraison et facturation de vos commandes.\n\nVous disposez d'un droit d'accès, de rectification et d'effacement auprès de notre délégué à la protection des données par email à openfoodfwi@gmail.com.",
-          ),
-          const SizedBox(height: 14),
-          _buildCookingDataCard(),
-          const SizedBox(height: 40),
-        ],
-      ),
-    );
-  }
-
-  static Widget _buildCookingDataCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.gold.withValues(alpha: 0.35)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppTheme.gold.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.rocket_launch_rounded, color: AppTheme.gold, size: 18),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  "Conception & Ingénierie Logicielle",
-                  style: TextStyle(
-                    fontFamily: 'Plus Jakarta Sans',
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: AppTheme.gold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            "Application et plateformes conçues et développées par :",
-            style: TextStyle(color: AppTheme.muted2, fontSize: 12),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            "Cooking Data (EIRL)",
-            style: TextStyle(
-              fontFamily: 'Plus Jakarta Sans',
-              color: AppTheme.cream,
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-            ),
-          ),
-          const Text(
-            "« Créateur de solutions informatiques sur-mesure à votre écoute »",
-            style: TextStyle(
-              color: AppTheme.gold,
-              fontStyle: FontStyle.italic,
-              fontSize: 11.5,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            "📍 Le Lamentin (97232) • Martinique 🇲🇶\n✉️ contact@cookingdata.fr\n🌐 cookingdata.fr",
-            style: TextStyle(
-              color: AppTheme.cream,
-              fontSize: 12,
-              height: 1.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 }
 
 // -------------------------------------------------------------
 // HELPERS & WIDGETS DE DESIGN
 // -------------------------------------------------------------
-Widget _buildHeaderBadge(String title, IconData icon) {
+Widget _buildHeaderBadge(String title, IconData icon, {String? subtitle}) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     decoration: BoxDecoration(
@@ -333,14 +304,30 @@ Widget _buildHeaderBadge(String title, IconData icon) {
         Icon(icon, color: AppTheme.greenXl, size: 20),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontFamily: 'Plus Jakarta Sans',
-              color: AppTheme.cream,
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
+                  color: AppTheme.cream,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+              if (subtitle != null && subtitle.trim().isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: AppTheme.muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ],
@@ -392,6 +379,7 @@ Widget _buildSectionCard({
 Widget _buildPlanCard({
   required String title,
   required String price,
+  String periodLabel = '/mois',
   required Color color,
   required List<String> features,
   bool isPopular = false,
@@ -412,15 +400,18 @@ Widget _buildPlanCard({
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontFamily: 'Plus Jakarta Sans',
-                fontWeight: FontWeight.w800,
-                fontSize: 16,
-                color: color,
+            Flexible(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                  color: color,
+                ),
               ),
             ),
+            const SizedBox(width: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -434,9 +425,9 @@ Widget _buildPlanCard({
                     color: AppTheme.cream,
                   ),
                 ),
-                const Text(
-                  " /mois",
-                  style: TextStyle(color: AppTheme.muted, fontSize: 11),
+                Text(
+                  " $periodLabel",
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 11),
                 ),
               ],
             ),
