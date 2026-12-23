@@ -16,6 +16,7 @@ import 'package:openfood_mobile/utils/restaurant_helper.dart';
 import 'package:openfood_mobile/screens/legal/legal_viewer_screen.dart';
 import 'package:openfood_mobile/screens/referral_screen.dart';
 import 'package:openfood_mobile/services/referral_service.dart';
+import 'package:openfood_mobile/widgets/banner_card.dart';
 import 'package:openfood_mobile/widgets/bestseller_card.dart';
 import 'package:openfood_mobile/widgets/dish_card.dart';
 import 'package:openfood_mobile/widgets/product_tile.dart';
@@ -2805,6 +2806,75 @@ void main() {
       expect(find.text('Disponible'), findsOneWidget);
       expect(find.text('Sonia Martin'), findsOneWidget);
       expect(find.text('Validé • +5,00 €'), findsOneWidget);
+    });
+  });
+
+  group('BannerCard showCta Tests', () {
+    testWidgets('shows CTA button when showCta is true and hides it when false', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: BannerCard(
+              emoji: '🔥',
+              title: 'Promo Flash',
+              subtitle: 'Offre limitée',
+              tagText: 'NOUVEAU',
+              chipText: '-20%',
+              gradientColors: [Color(0xFF1E8B3A), Color(0xFF104A1F)],
+              ctaText: 'Découvrir',
+              showCta: true,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Découvrir'), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: BannerCard(
+              emoji: '🔥',
+              title: 'Promo Flash',
+              subtitle: 'Offre limitée',
+              tagText: 'NOUVEAU',
+              chipText: '-20%',
+              gradientColors: [Color(0xFF1E8B3A), Color(0xFF104A1F)],
+              ctaText: 'Découvrir',
+              showCta: false,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Découvrir'), findsNothing);
+    });
+
+    testWidgets('reserveTopLeftBackButton clears top back button without overflow', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 390,
+              height: 224,
+              child: BannerCard(
+                emoji: '',
+                title: "C'est Carnaval",
+                subtitle: 'Avant ou après le vidé, le poulet se partage.',
+                tagText: 'Carnaval',
+                chipText: '',
+                gradientColors: [Color(0xFF2B0A0A), Color(0xFF0D0404)],
+                ctaText: 'Découvrir',
+                reserveTopLeftBackButton: true,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Carnaval'), findsOneWidget);
+      expect(find.text("C'est Carnaval"), findsOneWidget);
+      expect(find.text('Découvrir'), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Carnaval')).dy, greaterThanOrEqualTo(54.0));
     });
   });
 }

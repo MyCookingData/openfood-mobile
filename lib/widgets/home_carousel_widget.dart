@@ -118,6 +118,7 @@ class _HomeCarouselWidgetState extends State<HomeCarouselWidget>
                     chipText: carousel.chipText,
                     gradientColors: _parseColors(carousel.gradientColorsHex),
                     ctaText: carousel.ctaText,
+                    showCta: carousel.showCta,
                     isSponsored: carousel.isSponsored,
                     imageUrl: carousel.imageUrl,
                     logoUrl: carousel.logoUrl,

@@ -10,9 +10,11 @@ class BannerCard extends StatelessWidget {
   final String chipText;
   final List<Color> gradientColors;
   final String ctaText;
+  final bool showCta;
   final bool isSponsored;
   final String? imageUrl;
   final String? logoUrl;
+  final bool reserveTopLeftBackButton;
 
   const BannerCard({
     super.key,
@@ -23,9 +25,11 @@ class BannerCard extends StatelessWidget {
     required this.chipText,
     required this.gradientColors,
     required this.ctaText,
+    this.showCta = true,
     this.isSponsored = false,
     this.imageUrl,
     this.logoUrl,
+    this.reserveTopLeftBackButton = false,
   });
 
   @override
@@ -118,7 +122,12 @@ class BannerCard extends StatelessWidget {
 
             // Content
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                reserveTopLeftBackButton ? 58 : 16,
+                16,
+                14,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -190,6 +199,8 @@ class BannerCard extends StatelessWidget {
                             ? const [Shadow(color: Colors.black, blurRadius: 8, offset: Offset(0, 2))]
                             : null,
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   if (subtitle.isNotEmpty) ...[
                     const SizedBox(height: 3),
@@ -206,7 +217,7 @@ class BannerCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
-                  if (ctaText.isNotEmpty) ...[
+                  if (showCta && ctaText.trim().isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),

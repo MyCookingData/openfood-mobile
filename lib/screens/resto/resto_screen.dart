@@ -920,79 +920,82 @@ class _RestoScreenState extends State<RestoScreen> {
 
               listItems.add(const SizedBox(height: 180));
 
-              return Column(
-                children: [
-                  Stack(
-                    children: [
-                      SizedBox(
-                        height: 200,
-                        child: FutureBuilder<List<CarouselModel>>(
-                          future: CarouselService().getValidCarousels(
-                            placement: CarouselPlacement.restaurant,
-                            restaurantId: restaurantId,
-                          ),
-                          builder: (context, carouselSnap) {
-                            if (!carouselSnap.hasData || carouselSnap.data!.isEmpty) {
-                              return HeroSlider(
-                                restaurantName: widget.restaurantName,
-                                zone: restoZone,
-                                type: restoType,
-                                rating: restoRating,
-                                imageUrl: restoImage,
+              return SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    Stack(
+                      children: [
+                        SizedBox(
+                          height: 230,
+                          child: FutureBuilder<List<CarouselModel>>(
+                            future: CarouselService().getValidCarousels(
+                              placement: CarouselPlacement.restaurant,
+                              restaurantId: restaurantId,
+                            ),
+                            builder: (context, carouselSnap) {
+                              if (!carouselSnap.hasData || carouselSnap.data!.isEmpty) {
+                                return HeroSlider(
+                                  restaurantName: widget.restaurantName,
+                                  zone: restoZone,
+                                  type: restoType,
+                                  rating: restoRating,
+                                  imageUrl: restoImage,
+                                );
+                              }
+                              return PageView(
+                                controller: PageController(viewportFraction: 0.95),
+                                children: carouselSnap.data!.map((c) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
+                                    child: GestureDetector(
+                                      onTap: () => CarouselActionHandler.handleTap(
+                                        context,
+                                        c,
+                                        currentRestaurantId: restaurantId,
+                                        currentRestaurantName: actualRestoName,
+                                        currentRestaurantIsOpen: openStatus.isOpen,
+                                        currentRestaurantClosedMessage: openStatus.nextChangeText,
+                                      ),
+                                      child: BannerCard(
+                                        emoji: c.emoji,
+                                        title: c.title,
+                                        subtitle: c.subtitle,
+                                        tagText: c.tagText,
+                                        chipText: c.chipText,
+                                        gradientColors: CarouselActionHandler.parseGradientColors(c.gradientColorsHex),
+                                        ctaText: c.ctaText,
+                                        showCta: c.showCta,
+                                        isSponsored: c.isSponsored,
+                                        imageUrl: c.imageUrl,
+                                        logoUrl: c.logoUrl,
+                                        reserveTopLeftBackButton: true,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
                               );
                             }
-                            return PageView(
-                              controller: PageController(viewportFraction: 0.95),
-                              children: carouselSnap.data!.map((c) {
-                                return Padding(
-                                  padding: const EdgeInsets.only(top: 10, left: 4, right: 4),
-                                  child: GestureDetector(
-                                    onTap: () => CarouselActionHandler.handleTap(
-                                      context,
-                                      c,
-                                      currentRestaurantId: restaurantId,
-                                      currentRestaurantName: actualRestoName,
-                                      currentRestaurantIsOpen: openStatus.isOpen,
-                                      currentRestaurantClosedMessage: openStatus.nextChangeText,
-                                    ),
-                                    child: BannerCard(
-                                      emoji: c.emoji,
-                                      title: c.title,
-                                      subtitle: c.subtitle,
-                                      tagText: c.tagText,
-                                      chipText: c.chipText,
-                                      gradientColors: CarouselActionHandler.parseGradientColors(c.gradientColorsHex),
-                                      ctaText: c.ctaText,
-                                      isSponsored: c.isSponsored,
-                                      imageUrl: c.imageUrl,
-                                      logoUrl: c.logoUrl,
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            );
-                          }
-                        )
-                      ),
-                      Positioned(
-                        top: MediaQuery.of(context).padding.top + 4,
-                        left: 8,
-                        child: GestureDetector(
-                          onTap: () => Navigator.pop(context),
-                          child: Container(
-                            margin: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF080D09).withValues(alpha: 0.65),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                          )
+                        ),
+                        Positioned(
+                          top: 14,
+                          left: 16,
+                          child: GestureDetector(
+                            onTap: () => Navigator.pop(context),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF080D09).withValues(alpha: 0.65),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                              ),
+                              padding: const EdgeInsets.all(8),
+                              child: const Center(child: Icon(Icons.arrow_back, color: Colors.white, size: 20)),
                             ),
-                            padding: const EdgeInsets.all(8),
-                            child: const Center(child: Icon(Icons.arrow_back, color: Colors.white, size: 20)),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
                     decoration: BoxDecoration(
@@ -1072,6 +1075,7 @@ class _RestoScreenState extends State<RestoScreen> {
                     ),
                   ),
                 ],
+                ),
               );
                         },
                       );
