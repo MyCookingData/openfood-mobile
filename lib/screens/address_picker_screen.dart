@@ -276,8 +276,7 @@ class _AddressPickerScreenState extends State<AddressPickerScreen> {
                 onMapEvent: _handleMapEvent,
               ),
               children: [
-                buildOpenFoodTileLayer(
-                  context,
+                OpenFoodTileLayer(
                   dark: false,
                   tileProvider: _tileProvider,
                 ),

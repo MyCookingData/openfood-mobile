@@ -125,8 +125,7 @@ class _LivreurMapViewState extends State<LivreurMapView> {
                 ),
               ),
               children: [
-                buildOpenFoodTileLayer(
-                  context,
+                OpenFoodTileLayer(
                   dark: true,
                   tileProvider: _tileProvider,
                 ),

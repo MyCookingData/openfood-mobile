@@ -2422,28 +2422,71 @@ void main() {
   });
 
   group('Map Tile Layer Optimization Tests', () {
-    testWidgets('buildOpenFoodTileLayer configures CartoDB CDN, caching, and buffers', (tester) async {
-      late dynamic lightLayer;
-      late dynamic darkLayer;
+    testWidgets('buildOpenFoodTileLayer defaults to OSM and switches to CARTO with API key', (tester) async {
+      late dynamic defaultLight;
+      late dynamic defaultDark;
+      late dynamic cartoWithKeyLight;
+      late dynamic cartoWithKeyDark;
+      late dynamic cartoNoKeyDark;
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (context) {
-              lightLayer = buildOpenFoodTileLayer(context, dark: false);
-              darkLayer = buildOpenFoodTileLayer(context, dark: true);
+              defaultLight = buildOpenFoodTileLayer(context, dark: false);
+              defaultDark = buildOpenFoodTileLayer(context, dark: true);
+              cartoWithKeyLight = buildOpenFoodTileLayer(
+                context,
+                dark: false,
+                mapConfig: const MapConfigModel(
+                  provider: MapTileProviderType.carto,
+                  apiKey: 'my_key',
+                ),
+              );
+              cartoWithKeyDark = buildOpenFoodTileLayer(
+                context,
+                dark: true,
+                mapConfig: const MapConfigModel(
+                  provider: MapTileProviderType.carto,
+                  apiKey: 'my_key',
+                ),
+              );
+              cartoNoKeyDark = buildOpenFoodTileLayer(
+                context,
+                dark: true,
+                mapConfig: const MapConfigModel(
+                  provider: MapTileProviderType.carto,
+                  apiKey: '',
+                ),
+              );
               return const SizedBox.shrink();
             },
           ),
         ),
       );
 
-      expect(lightLayer.urlTemplate, contains('basemaps.cartocdn.com/rastertiles/voyager'));
-      expect(darkLayer.urlTemplate, contains('basemaps.cartocdn.com/dark_all'));
-      expect(lightLayer.subdomains, ['a', 'b', 'c', 'd']);
-      expect(lightLayer.keepBuffer, 4);
-      expect(lightLayer.panBuffer, 1);
-      expect(lightLayer.tileProvider, isA<CachedTileProvider>());
-      expect(darkLayer.tileProvider, isA<CachedTileProvider>());
+      expect(defaultLight.urlTemplate, MapConfigModel.osmUrlTemplate);
+      expect(defaultDark.urlTemplate, MapConfigModel.osmUrlTemplate);
+      expect(defaultLight.keepBuffer, 4);
+      expect(defaultLight.panBuffer, 1);
+      expect(defaultLight.tileProvider, isA<CachedTileProvider>());
+      expect(defaultLight.tileProvider.headers['User-Agent'], MapConfigModel.defaultUserAgent);
+      expect(defaultLight.tileBuilder, isNull);
+      expect(defaultDark.tileBuilder, isNotNull);
+
+      expect(
+        cartoWithKeyLight.urlTemplate,
+        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=my_key',
+      );
+      expect(
+        cartoWithKeyDark.urlTemplate,
+        'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=my_key',
+      );
+      expect(cartoWithKeyLight.subdomains, ['a', 'b', 'c', 'd']);
+      expect(cartoWithKeyDark.tileBuilder, isNull);
+
+      // Missing CARTO key falls back cleanly to OSM + dark color filter
+      expect(cartoNoKeyDark.urlTemplate, MapConfigModel.osmUrlTemplate);
+      expect(cartoNoKeyDark.tileBuilder, isNotNull);
     });
   });
 
